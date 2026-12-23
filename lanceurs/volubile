@@ -1,0 +1,15 @@
+#!/bin/sh
+# Lance Volubile avec le Node.js fourni s'il fonctionne ici, sinon avec celui du système (Alpine, NixOS, processeurs rares).
+D="$(dirname "$(readlink -f "$0")")"
+case "$(uname -m)" in x86_64|amd64) A=x64;; aarch64|arm64) A=arm64;; *) A=autre;; esac
+N="$D/runtime/node-$A"
+if ! "$N" --version >/dev/null 2>&1; then
+  N="$(command -v node || command -v nodejs)"
+  if [ -z "$N" ] || ! "$N" -e 'process.exit(parseInt(process.versions.node) >= 20 ? 0 : 1)' 2>/dev/null; then
+    M="Volubile a besoin de Node.js 20 ou plus récent sur ce système. Installez le paquet nodejs de votre distribution, puis relancez."
+    echo "$M" >&2; command -v notify-send >/dev/null 2>&1 && notify-send Volubile "$M"
+    exit 1
+  fi
+fi
+[ "${1:-}" = --verifier ] && exec "$N" --version
+exec "$N" "$D/server/index.js" "$@"

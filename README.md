@@ -6,13 +6,21 @@ Un logiciel d'infographie et de motion design qu'on pilote à la voix, au texte,
 
 ## Lancer
 
-Avec Node 20 ou plus récent, clonez ce dépôt puis lancez `node server/index.js` : il n'y a rien d'autre à installer. Pour un logiciel prêt à double-cliquer, avec Node inclus, prenez `Volubile-Windows.zip` ou `Volubile-Mac.zip` dans les [versions publiées](https://github.com/Thomasmoresutopia/Graphix/releases) s'il y en a, ou fabriquez-les avec `scripts/paquets.sh`.
+Avec Node 20 ou plus récent, clonez ce dépôt puis lancez `node server/index.js` : il n'y a rien d'autre à installer. Pour un logiciel prêt à double-cliquer, avec Node inclus, prenez le paquet de votre système dans les [versions publiées](https://github.com/Thomasmoresutopia/Graphix/releases) s'il y en a, ou fabriquez-les avec `scripts/paquets.sh`.
 
 **Windows** : décompressez le dossier, puis double-cliquez sur `Volubile.cmd`. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur « Informations complémentaires », puis « Exécuter quand même » : le logiciel n'est pas signé.
 
+**Linux** (toutes distributions, processeurs Intel, AMD ou ARM 64 bits) :
+
+- Partout (Fedora, Arch, openSUSE, Ubuntu…) : décompressez `Volubile-Linux.tar.gz`, puis lancez `./installer.sh` dans le dossier, sans `sudo`. `./installer.sh --desinstaller` l'enlève.
+- Ubuntu, Debian et Mint sur Intel ou AMD, si vous préférez un paquet : `sudo apt install ./volubile_amd64.deb`.
+- Alpine, NixOS ou une distribution antérieure à 2018 : installez d'abord Node.js 20 ou plus récent, le Node fourni n'y fonctionne pas.
+
+Volubile apparaît ensuite dans le menu des applications, et s'arrête tout seul après la fermeture de sa fenêtre. La commande `volubile` marche aussi dans un terminal. Pour la voix, préférez Google Chrome ou Edge : Chromium et Brave n'ont souvent pas la reconnaissance vocale en ligne.
+
 **Mac** : décompressez le dossier, puis double-cliquez sur `Volubile.command`. Au premier lancement, macOS le bloque car il n'est pas signé : ouvrez Réglages Système, Confidentialité et sécurité, puis « Ouvrir quand même ».
 
-Il faut Chrome ou Edge. Gardez la fenêtre noire ouverte pendant que vous travaillez. Vos projets et vos exports sont dans le dossier `Volubile` de votre dossier personnel, et tout s'enregistre au fur et à mesure.
+Il faut Chrome ou Edge. Sous Windows et Mac, gardez la fenêtre noire ouverte pendant que vous travaillez. Vos projets et vos exports sont dans le dossier `Volubile` de votre dossier personnel, et tout s'enregistre au fur et à mesure.
 
 ## Commander
 
@@ -49,6 +57,6 @@ Le serveur n'écoute que sur cet ordinateur (127.0.0.1) et refuse les demandes v
 
 ## Fichiers
 
-`server/` : serveur local, outils MCP (`mcp.js`), lancement des agents (`agents.js`), mode d'emploi des agents (`guide.js`), modèles (`templates.js`). `public/js/` : `core.js` (document), `render.js` et `charts.js` (rendu), `commands.js` (ordres instantanés), `voice.js`, `export.js`, et l'interface. Aucune dépendance à installer. Tests : `npm test`. `scripts/paquets.sh` refabrique les zips Windows et Mac.
+`server/` : serveur local, outils MCP (`mcp.js`), lancement des agents (`agents.js`), mode d'emploi des agents (`guide.js`), modèles (`templates.js`). `public/js/` : `core.js` (document), `render.js` et `charts.js` (rendu), `commands.js` (ordres instantanés), `voice.js`, `export.js`, et l'interface. Aucune dépendance à installer. Tests : `npm test`. `scripts/paquets.sh` refabrique les paquets Windows, Mac et Linux.
 
-Composants inclus : Mediabunny (MPL 2.0), gifenc (MIT), icônes Lucide (ISC), polices sous licence OFL ou Apache 2.0, Node.js (MIT) dans les paquets.
+Composants inclus : Mediabunny (MPL 2.0) et son encodeur AAC tiré de FFmpeg (LGPL 2.1), gifenc (MIT), icônes Lucide (ISC), polices sous licence OFL ou Apache 2.0, Node.js (MIT) dans les paquets.

@@ -1,5 +1,5 @@
 // Lance l'agent choisi (Claude Code, Codex, OpenCode, Hermes ou commande libre) et relaie ce qu'il dit à l'éditeur.
-import { spawn, execFile } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -8,7 +8,12 @@ import { contextFor } from './mcp.js';
 
 const WIN = process.platform === 'win32', H = os.homedir();
 const EXTRA = [path.join(H, '.local/bin'), path.join(H, '.claude/local'), path.join(H, '.opencode/bin'), path.join(H, '.npm-global/bin'), path.join(H, '.bun/bin'), path.join(H, '.hermes/bin'), ...(WIN ? [path.join(process.env.APPDATA || '', 'npm'), path.join(process.env.LOCALAPPDATA || '', 'Programs/claude')] : ['/opt/homebrew/bin', '/usr/local/bin'])];
-const PATHS = [...new Set([...(process.env.PATH || process.env.Path || '').split(path.delimiter), ...EXTRA])].filter(Boolean);
+// Lancé depuis le menu Linux, on n'a pas le PATH du terminal (nvm, npm…) : on le demande au shell de l'utilisateur.
+function shellPath() {
+  if (!process.argv.includes('--menu') || WIN) return [];
+  try { const o = execFileSync(process.env.SHELL || '/bin/sh', ['-ilc', 'printf "\\n__CHEMIN__%s\\n" "$PATH"'], { timeout: 4000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); return (o.match(/__CHEMIN__(.*)/)?.[1] || '').split(':'); } catch { return []; }
+}
+const PATHS = [...new Set([...(process.env.PATH || process.env.Path || '').split(path.delimiter), ...shellPath(), ...EXTRA])].filter(Boolean);
 const ENV = { ...process.env, PATH: PATHS.join(path.delimiter) }; if (WIN) delete ENV.Path;
 
 export function which(cmd) {

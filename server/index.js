@@ -86,7 +86,7 @@ class App {
 function openWindow(url) {
   if (argv.includes('--sans-fenetre') || process.env.VOLUBILE_NO_OPEN) return;
   const P = process.platform, pf = [process.env['ProgramFiles'], process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);
-  const c = P === 'win32' ? pf.flatMap(d => [path.join(d, 'Google/Chrome/Application/chrome.exe')]).concat(pf.map(d => path.join(d, 'Microsoft/Edge/Application/msedge.exe'))) : P === 'darwin' ? ['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Chromium'].flatMap(n => [`/Applications/${n}.app/Contents/MacOS/${n}`, path.join(os.homedir(), `Applications/${n}.app/Contents/MacOS/${n}`)]) : ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge'].map(which).filter(Boolean);
+  const c = P === 'win32' ? pf.flatMap(d => [path.join(d, 'Google/Chrome/Application/chrome.exe')]).concat(pf.map(d => path.join(d, 'Microsoft/Edge/Application/msedge.exe'))) : P === 'darwin' ? ['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Chromium'].flatMap(n => [`/Applications/${n}.app/Contents/MacOS/${n}`, path.join(os.homedir(), `Applications/${n}.app/Contents/MacOS/${n}`)]) : ['google-chrome', 'google-chrome-stable', 'microsoft-edge', 'microsoft-edge-stable', 'chromium', 'chromium-browser', 'brave-browser', 'vivaldi-stable', ...['/var/lib/flatpak/exports/bin', path.join(os.homedir(), '.local/share/flatpak/exports/bin')].flatMap(d => ['com.google.Chrome', 'com.microsoft.Edge', 'org.chromium.Chromium', 'com.brave.Browser'].map(n => path.join(d, n)))].map(which).filter(Boolean);
   const bin = c.find(f => fs.existsSync(f)), run = (b, a) => { const p = spawn(b, a, { detached: true, stdio: 'ignore' }); p.on('error', () => { }); p.unref(); };
   if (bin) run(bin, [`--app=${url}`, '--window-size=1500,950']); else P === 'win32' ? run('cmd.exe', ['/c', 'start', '', url]) : run(P === 'darwin' ? 'open' : 'xdg-open', [url]);
 }
@@ -157,6 +157,9 @@ server.on('error', async e => {
 server.requestTimeout = 0;
 server.listen(PORT, '127.0.0.1', () => {
   app = new App(); console.log(`\n  Volubile ${app.version} est prêt : ${app.url}\n  Vos projets et exports : ${HOME}\n  Pilotage par un agent (MCP) : ${app.url}/mcp\n\n  Gardez cette fenêtre ouverte pendant que vous travaillez. Ctrl+C pour quitter.\n`); openWindow(app.url);
+  if (argv.includes('--menu')) { // lancé sans terminal : on s'arrête quand la fenêtre est fermée et que plus personne ne s'en sert
+    let last = Date.now() + 120000; setInterval(() => { if (app.clients.size) last = Date.now(); else if (app.agents.busy || app.externals().length) last = Math.max(last, Date.now()); else if (Date.now() - last > 45000) bye(); }, 5000);
+  }
 });
 const bye = () => { try { app?.flush(); app?.agents.shutdown(); } catch { } process.exit(0); };
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, bye);

@@ -1,3 +1,5 @@
 *.cmd -text
 *.command text eol=lf
 *.sh text eol=lf
+lanceurs/volubile text eol=lf
+*.desktop text eol=lf

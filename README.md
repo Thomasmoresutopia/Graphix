@@ -6,13 +6,11 @@ Un logiciel d'infographie et de motion design qu'on pilote à la voix, au texte,
 
 ## Lancer
 
-Téléchargez `Volubile-Windows.zip` ou `Volubile-Mac.zip` dans les [versions publiées](https://github.com/Thomasmoresutopia/Graphix/releases/latest).
+Avec Node 20 ou plus récent, clonez ce dépôt puis lancez `node server/index.js` : il n'y a rien d'autre à installer. Pour un logiciel prêt à double-cliquer, avec Node inclus, prenez `Volubile-Windows.zip` ou `Volubile-Mac.zip` dans les [versions publiées](https://github.com/Thomasmoresutopia/Graphix/releases) s'il y en a, ou fabriquez-les avec `scripts/paquets.sh`.
 
 **Windows** : décompressez le dossier, puis double-cliquez sur `Volubile.cmd`. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur « Informations complémentaires », puis « Exécuter quand même » : le logiciel n'est pas signé.
 
 **Mac** : décompressez le dossier, puis double-cliquez sur `Volubile.command`. Au premier lancement, macOS le bloque car il n'est pas signé : ouvrez Réglages Système, Confidentialité et sécurité, puis « Ouvrir quand même ».
-
-**Depuis les sources** (Node 20 ou plus récent) : `node server/index.js`
 
 Il faut Chrome ou Edge. Gardez la fenêtre noire ouverte pendant que vous travaillez. Vos projets et vos exports sont dans le dossier `Volubile` de votre dossier personnel, et tout s'enregistre au fur et à mesure.
 

@@ -1,26 +1,26 @@
-# Volubile
+# Graphix
 
-Des présentations et des graphiques animés à la place des diapositives, pilotés à la voix, au texte, à la souris ou par un agent IA, y compris une IA locale. Volubile fonctionne sur votre ordinateur, dans une fenêtre Chrome ou Edge.
+Des présentations et des graphiques animés à la place des diapositives, pilotés à la voix, au texte, à la souris ou par un agent IA, y compris une IA locale. Graphix fonctionne sur votre ordinateur, dans une fenêtre Chrome ou Edge.
 
-![L'éditeur de Volubile](captures/interface.png)
+![L'éditeur de Graphix](captures/interface.png)
 
 ## Lancer
 
 Avec Node 20 ou plus récent, clonez ce dépôt puis lancez `node server/index.js` : il n'y a rien d'autre à installer. Pour un logiciel prêt à double-cliquer, avec Node inclus, prenez le paquet de votre système dans les [versions publiées](https://github.com/Thomasmoresutopia/Graphix/releases) s'il y en a, ou fabriquez-les avec `scripts/paquets.sh`.
 
-**Windows** : décompressez le dossier, puis double-cliquez sur `Volubile.cmd`. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur « Informations complémentaires », puis « Exécuter quand même » : le logiciel n'est pas signé.
+**Windows** : décompressez le dossier, puis double-cliquez sur `Graphix.cmd`. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur « Informations complémentaires », puis « Exécuter quand même » : le logiciel n'est pas signé.
 
 **Linux** (toutes distributions, processeurs Intel, AMD ou ARM 64 bits) :
 
-- Partout (Fedora, Arch, openSUSE, Ubuntu…) : décompressez `Volubile-Linux.tar.gz`, puis lancez `./installer.sh` dans le dossier, sans `sudo`. `./installer.sh --desinstaller` l'enlève.
-- Ubuntu, Debian et Mint sur Intel ou AMD, si vous préférez un paquet : `sudo apt install ./volubile_amd64.deb`.
+- Partout (Fedora, Arch, openSUSE, Ubuntu…) : décompressez `Graphix-Linux.tar.gz`, puis lancez `./installer.sh` dans le dossier, sans `sudo`. `./installer.sh --desinstaller` l'enlève.
+- Ubuntu, Debian et Mint sur Intel ou AMD, si vous préférez un paquet : `sudo apt install ./graphix_amd64.deb`.
 - Alpine, NixOS ou une distribution antérieure à 2018 : installez d'abord Node.js 20 ou plus récent, le Node fourni n'y fonctionne pas.
 
-Volubile apparaît ensuite dans le menu des applications, et s'arrête tout seul après la fermeture de sa fenêtre. La commande `volubile` marche aussi dans un terminal. Pour la voix, préférez Google Chrome ou Edge : Chromium et Brave n'ont souvent pas la reconnaissance vocale en ligne.
+Graphix apparaît ensuite dans le menu des applications, et s'arrête tout seul après la fermeture de sa fenêtre. La commande `graphix` marche aussi dans un terminal. Pour la voix, préférez Google Chrome ou Edge : Chromium et Brave n'ont souvent pas la reconnaissance vocale en ligne.
 
-**Mac** : décompressez le dossier, puis double-cliquez sur `Volubile.command`. Au premier lancement, macOS le bloque car il n'est pas signé : ouvrez Réglages Système, Confidentialité et sécurité, puis « Ouvrir quand même ».
+**Mac** : décompressez le dossier, puis double-cliquez sur `Graphix.command`. Au premier lancement, macOS le bloque car il n'est pas signé : ouvrez Réglages Système, Confidentialité et sécurité, puis « Ouvrir quand même ».
 
-Il faut Chrome ou Edge. Sous Windows et Mac, gardez la fenêtre noire ouverte pendant que vous travaillez. Vos projets et vos exports sont dans le dossier `Volubile` de votre dossier personnel, et tout s'enregistre au fur et à mesure.
+Il faut Chrome ou Edge. Sous Windows et Mac, gardez la fenêtre noire ouverte pendant que vous travaillez. Vos projets et vos exports sont dans le dossier `Graphix` de votre dossier personnel, et tout s'enregistre au fur et à mesure.
 
 ## L'écran
 
@@ -39,34 +39,34 @@ Une présentation est une suite de scènes. F5 la joue en plein écran : elle s'
 
 - **Reprendre un PowerPoint** : déposez un fichier `.pptx` dans la fenêtre. Textes, images, formes, tableaux, graphiques, notes et ordre des clics deviennent des scènes modifiables. Les effets propres à PowerPoint (3D, SmartArt sans aperçu, nuages de points) sont signalés s'ils manquent.
 - **Charte de l'entreprise** : couleurs, polices, logo et consignes, saisis une fois ou lus dans un PowerPoint, puis appliqués à chaque nouvelle scène.
-- **Partager** : un fichier HTML autonome qui se présente dans n'importe quel navigateur, sans Volubile ni internet ; un PDF ; ou une vidéo.
+- **Partager** : un fichier HTML autonome qui se présente dans n'importe quel navigateur, sans Graphix ni internet ; un PDF ; ou une vidéo.
 
 ## IA locale
 
 Rien à payer, rien ne sort de l'ordinateur, et cela marche sans internet.
 
 1. Installez [Ollama](https://ollama.com/download) et lancez-le.
-2. Dans Volubile, ouvrez « Agent et voix » et cliquez sur « Télécharger » : le modèle conseillé dépend de la mémoire de votre ordinateur (4 Go à télécharger pour le plus petit).
+2. Dans Graphix, ouvrez « Agent et voix » et cliquez sur « Télécharger » : le modèle conseillé dépend de la mémoire de votre ordinateur (4 Go à télécharger pour le plus petit).
 
 LM Studio, llama.cpp, Jan et vLLM sont aussi reconnus dès qu'ils sont lancés. Une entreprise peut indiquer l'adresse d'un serveur commun, compatible Ollama ou OpenAI : une seule machine sert alors toute l'équipe.
 
-Le modèle ne décide que du contenu. La mise en page, l'animation et le contrôle des chiffres sont faits par Volubile, ce qui permet d'utiliser un petit modèle. Mesuré avec Qwen3.5 4B sur 4 cœurs, sans carte graphique : environ 50 secondes pour une présentation de cinq scènes, la première visible après 20 secondes.
+Le modèle ne décide que du contenu. La mise en page, l'animation et le contrôle des chiffres sont faits par Graphix, ce qui permet d'utiliser un petit modèle. Mesuré avec Qwen3.5 4B sur 4 cœurs, sans carte graphique : environ 50 secondes pour une présentation de cinq scènes, la première visible après 20 secondes.
 
 ## Autres agents
 
-Volubile utilise l'agent installé et connecté sur votre ordinateur, avec votre propre abonnement ou votre clé. Choisissez-le dans « Agent et voix ».
+Graphix utilise l'agent installé et connecté sur votre ordinateur, avec votre propre abonnement ou votre clé. Choisissez-le dans « Agent et voix ».
 
-« Relier au terminal » inscrit Volubile chez l'agent, pour le piloter depuis sa fenêtre habituelle :
+« Relier au terminal » inscrit Graphix chez l'agent, pour le piloter depuis sa fenêtre habituelle :
 
 | Agent | Commande équivalente |
 |---|---|
-| Claude Code | `claude mcp add --transport http --scope user volubile http://127.0.0.1:4747/mcp` |
-| Codex | `codex mcp add volubile --url http://127.0.0.1:4747/mcp` |
-| Hermes | `hermes config set mcp_servers.volubile.url http://127.0.0.1:4747/mcp` |
-| OpenCode | dans `opencode.json` : `{"mcp":{"volubile":{"type":"remote","url":"http://127.0.0.1:4747/mcp","enabled":true}}}` |
+| Claude Code | `claude mcp add --transport http --scope user graphix http://127.0.0.1:4747/mcp` |
+| Codex | `codex mcp add graphix --url http://127.0.0.1:4747/mcp` |
+| Hermes | `hermes config set mcp_servers.graphix.url http://127.0.0.1:4747/mcp` |
+| OpenCode | dans `opencode.json` : `{"mcp":{"graphix":{"type":"remote","url":"http://127.0.0.1:4747/mcp","enabled":true}}}` |
 | Autre | tout client MCP à l'adresse `http://127.0.0.1:4747/mcp`, ou une commande libre avec `{prompt}` |
 
-Lancés depuis Volubile, Claude n'a accès qu'aux outils de Volubile, Codex est en lecture seule sur vos fichiers, et OpenCode ne peut ni modifier de fichier ni lancer de commande. Une commande libre garde tous ses droits.
+Lancés depuis Graphix, Claude n'a accès qu'aux outils de Graphix, Codex est en lecture seule sur vos fichiers, et OpenCode ne peut ni modifier de fichier ni lancer de commande. Une commande libre garde tous ses droits.
 
 ## Ce qu'il sait faire
 

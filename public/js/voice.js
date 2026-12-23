@@ -21,7 +21,7 @@ function begin() {
 }
 function show(t) { if (t && !box.classList.contains('interim')) typed = box.value; box.classList.toggle('interim', !!t); box.value = t || typed; if (!t) typed = ''; box.dispatchEvent(new Event('grow')); }
 const ui = () => { mic.setAttribute('aria-pressed', want); bar.classList.toggle('live', want); mic.title = want ? 'Arrêter l’écoute' : 'Écoute continue (ou maintenez V pour parler)'; };
-export async function start() { if (!SR) { toast('La commande vocale demande Chrome ou Edge. Ouvrez Volubile dans l’un des deux.'); return; } want = true; fails = 0; ui(); begin(); meter(); }
+export async function start() { if (!SR) { toast('La commande vocale demande Chrome ou Edge. Ouvrez Graphix dans l’un des deux.'); return; } want = true; fails = 0; ui(); begin(); meter(); }
 export function stop() { want = false; hold = false; show(''); try { rec?.stop(); } catch { } stream?.getTracks().forEach(t => t.stop()); stream = null; an = null; ui(); }
 export const toggle = () => want ? stop() : start(); export const listening = () => want;
 export const holdStart = () => { if (!want) { hold = true; start(); } }; export const holdEnd = () => { if (hold) { hold = false; want = false; try { rec?.stop(); } catch { } stream?.getTracks().forEach(t => t.stop()); stream = null; an = null; ui(); } };

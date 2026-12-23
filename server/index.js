@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Volubile : serveur local. Sert l'éditeur, garde le projet, et ouvre le pilotage par agent (MCP).
+// Graphix : serveur local. Sert l'éditeur, garde le projet, et ouvre le pilotage par agent (MCP).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +15,12 @@ import { TEMPLATES } from './templates.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), PUB = path.join(ROOT, 'public');
 const argv = process.argv.slice(2), opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
-const PORT = +opt('port', process.env.VOLUBILE_PORT || 4747), HOME = path.resolve(opt('dossier', process.env.VOLUBILE_HOME || path.join(os.homedir(), 'Volubile')));
+const PORT = +opt('port', process.env.GRAPHIX_PORT || 4747), HOME = dossier();
+function dossier() { // l'application s'appelait Volubile : on reprend son dossier. Un clone du dépôt rangé dans ~/Graphix n'est pas un dossier de projets.
+  const said = opt('dossier', process.env.GRAPHIX_HOME || process.env.VOLUBILE_HOME); if (said) return path.resolve(said);
+  let d = path.join(os.homedir(), 'Graphix'); const old = path.join(os.homedir(), 'Volubile'); if (fs.existsSync(path.join(d, 'package.json'))) d = path.join(os.homedir(), 'Graphix-projets');
+  if (!fs.existsSync(d) && fs.existsSync(path.join(old, 'projets'))) try { fs.renameSync(old, d); } catch { return old; } return d;
+}
 const MIME = { pdf: 'application/pdf', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', txt: 'text/plain; charset=utf-8', zip: 'application/zip' };
 const KIND = { image: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'], video: ['mp4', 'webm', 'mov'], audio: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'], font: ['ttf', 'otf', 'woff', 'woff2'] };
 const ext = f => path.extname(f).slice(1).toLowerCase(), safe = s => String(s).normalize('NFC').replace(/[^\p{L}\p{N} ._()-]+/gu, '-').replace(/^\.+/, '').trim().slice(0, 100) || 'fichier';
@@ -98,7 +103,7 @@ class App {
 }
 
 function openWindow(url) {
-  if (argv.includes('--sans-fenetre') || process.env.VOLUBILE_NO_OPEN) return;
+  if (argv.includes('--sans-fenetre') || process.env.GRAPHIX_NO_OPEN) return;
   const P = process.platform, pf = [process.env['ProgramFiles'], process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);
   const c = P === 'win32' ? pf.flatMap(d => [path.join(d, 'Google/Chrome/Application/chrome.exe')]).concat(pf.map(d => path.join(d, 'Microsoft/Edge/Application/msedge.exe'))) : P === 'darwin' ? ['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Chromium'].flatMap(n => [`/Applications/${n}.app/Contents/MacOS/${n}`, path.join(os.homedir(), `Applications/${n}.app/Contents/MacOS/${n}`)]) : ['google-chrome', 'google-chrome-stable', 'microsoft-edge', 'microsoft-edge-stable', 'chromium', 'chromium-browser', 'brave-browser', 'vivaldi-stable', ...['/var/lib/flatpak/exports/bin', path.join(os.homedir(), '.local/share/flatpak/exports/bin')].flatMap(d => ['com.google.Chrome', 'com.microsoft.Edge', 'org.chromium.Chromium', 'com.brave.Browser'].map(n => path.join(d, n)))].map(which).filter(Boolean);
   const bin = c.find(f => fs.existsSync(f)), run = (b, a) => { const p = spawn(b, a, { detached: true, stdio: 'ignore' }); p.on('error', () => { }); p.unref(); };
@@ -171,11 +176,11 @@ const server = http.createServer(async (req, res) => {
 server.on('error', async e => {
   if (e.code !== 'EADDRINUSE') throw e;
   const s = await fetch(`http://127.0.0.1:${PORT}/api/state`).then(r => r.json()).catch(() => null);
-  if (s?.version) { console.log('Volubile est déjà lancé, j’ouvre sa fenêtre.'); openWindow(`http://127.0.0.1:${PORT}`); setTimeout(() => process.exit(0), 500); } else { console.error(`Le port ${PORT} est occupé par un autre logiciel. Relancez avec : --port 4848`); process.exit(1); }
+  if (s?.version) { console.log('Graphix est déjà lancé, j’ouvre sa fenêtre.'); openWindow(`http://127.0.0.1:${PORT}`); setTimeout(() => process.exit(0), 500); } else { console.error(`Le port ${PORT} est occupé par un autre logiciel. Relancez avec : --port 4848`); process.exit(1); }
 });
 server.requestTimeout = 0;
 server.listen(PORT, '127.0.0.1', () => {
-  app = new App(); console.log(`\n  Volubile ${app.version} est prêt : ${app.url}\n  Vos projets et exports : ${HOME}\n  Pilotage par un agent (MCP) : ${app.url}/mcp\n\n  Gardez cette fenêtre ouverte pendant que vous travaillez. Ctrl+C pour quitter.\n`); openWindow(app.url);
+  app = new App(); console.log(`\n  Graphix ${app.version} est prêt : ${app.url}\n  Vos projets et exports : ${HOME}\n  Pilotage par un agent (MCP) : ${app.url}/mcp\n\n  Gardez cette fenêtre ouverte pendant que vous travaillez. Ctrl+C pour quitter.\n`); openWindow(app.url);
   if (argv.includes('--menu')) { // lancé sans terminal : on s'arrête quand la fenêtre est fermée et que plus personne ne s'en sert
     let last = Date.now() + 120000; setInterval(() => { if (app.clients.size) last = Date.now(); else if (app.agents.busy || app.externals().length) last = Math.max(last, Date.now()); else if (Date.now() - last > 45000) bye(); }, 5000);
   }

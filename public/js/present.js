@@ -4,7 +4,7 @@ import { Show, controls } from './show.js';
 import { mediaUrl, pause } from './player.js';
 
 let cur = null; export const presenting = () => !!cur;
-const net = new BroadcastChannel('volubile-presentation');
+const net = new BroadcastChannel('graphix-presentation');
 const state = () => cur && net.postMessage({ type: 'state', i: cur.show.i, t: cur.show.t, playing: cur.show.playing, black: cur.show.black, auto: cur.show.auto, began: cur.began });
 net.onmessage = ({ data }) => { if (!cur) return; if (data.type === 'hello') { net.postMessage({ type: 'doc', doc: cur.doc, id: S.id }); state(); } else if (data.type === 'cmd') command(data.cmd, data.arg); };
 function command(c, a) { const s = cur?.show; if (!s) return; if (c === 'next') s.next(); if (c === 'prev') s.prev(); if (c === 'goto') s.goto(a, true); if (c === 'black') s.toggleBlack(); if (c === 'auto') s.toggleAuto(); if (c === 'exit') stop(); }
@@ -20,5 +20,5 @@ export async function present({ from = 0, notes = false } = {}) {
   const off = controls(el, show, { exit: stop, extra: k => { if (k === 'o' || k === 'O') openNotes(); if (k === 'f' || k === 'F') document.fullscreenElement ? (cur.notes = true, document.exitFullscreen()) : el.requestFullscreen().catch(() => { }); } }), full = () => { if (!document.fullscreenElement && cur && !cur.notes) stop(); }; document.addEventListener('fullscreenchange', full);
   cur.end = () => { off(); removeEventListener('resize', fit); document.removeEventListener('fullscreenchange', full); clearTimeout(ct); }; await show.load(); if (!cur) return; show.goto(from, true); show.start(); net.postMessage({ type: 'doc', doc, id: S.id });
 }
-export function openNotes() { if (cur) cur.notes = true; const w = window.open('/orateur.html', 'volubile-orateur', 'width=1180,height=720'); if (!w) toast('La fenêtre de l’orateur a été bloquée par le navigateur.'); }
+export function openNotes() { if (cur) cur.notes = true; const w = window.open('/orateur.html', 'graphix-orateur', 'width=1180,height=720'); if (!w) toast('La fenêtre de l’orateur a été bloquée par le navigateur.'); }
 export function stop() { if (!cur) return; const c = cur; cur = null; net.postMessage({ type: 'end' }); c.end?.(); const t = c.show.t; c.show.stop(); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); c.el.remove(); seek(Math.min(t, S.doc.duration)); }

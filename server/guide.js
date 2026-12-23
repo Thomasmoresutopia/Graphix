@@ -2,7 +2,7 @@ import { DEFAULTS, ENTERS, LOOPS, EASES, PATTERNS, CHARTS, FORMATS } from '../pu
 import { THEMES } from '../public/js/scenes.js';
 
 // Mode d'emploi envoyé aux agents. En anglais : c'est la langue que tous les modèles suivent le mieux.
-export const GUIDE = `You operate Volubile, a graphic design and motion design editor, through its MCP tools. A human is watching the canvas live and talks or types to you. Every tool call shows up immediately.
+export const GUIDE = `You operate Graphix, a graphic design and motion design editor, through its MCP tools. A human is watching the canvas live and talks or types to you. Every tool call shows up immediately.
 
 The human's screen shows only the canvas, the timeline and one line with your goal and current action. On any job of more than one step, call status first with the goal, and again when you move to another step.
 
@@ -15,7 +15,7 @@ HOW TO WORK
 - "this", "it", "ça" mean the selected layer. Voice transcripts contain mistakes; pick the sensible meaning. Never delete or redo work the user did not mention.
 
 PRESENTATIONS AND SLIDES
-Companies use Volubile instead of slide decks. A presentation is a sequence of scenes; it stops at the end of each scene until the speaker clicks, while backgrounds, loops and videos keep moving.
+Companies use Graphix instead of slide decks. A presentation is a sequence of scenes; it stops at the end of each scene until the speaker clicks, while backgrounds, loops and videos keep moving.
 The scene op builds a complete, laid out and animated scene from its content, follows the company brand if there is one, and appends it after the last scene:
 {op:"scene", layout:"title"|"statement"|"number"|"numbers"|"chart"|"list"|"steps"|"compare"|"quote"|"image"|"end", title, text, items:[{title,text}|{value,label}|string], value, data:[{label,value}], series+labels, chart, suffix, highlight, asset, author, tone:"accent"|"dark", note:"speaker notes", dur, replace:"s2"}
 compare takes two items {title, items:[..]}. Mark key words with *stars* in statement and titles. tone changes the background: use it on one or two scenes for rhythm.

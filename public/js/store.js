@@ -51,7 +51,7 @@ export function toast(msg, action, ms = 4500) { const t = h('div', { class: 'toa
 export function connect(handlers) {
   const es = new EventSource('/api/events?id=' + CLIENT); let down;
   es.addEventListener('hello', e => { const d = JSON.parse(e.data); down?.remove(); down = null; if (d.rev !== S.rev || d.id !== S.id) resync(); });
-  es.onerror = () => { down ||= toast('Le moteur de Volubile est arrêté. Relancez l’application, cette page se reconnectera.', null, 1e9); };
+  es.onerror = () => { down ||= toast('Le moteur de Graphix est arrêté. Relancez l’application, cette page se reconnectera.', null, 1e9); };
   es.addEventListener('ops', e => { const d = JSON.parse(e.data); S.hist = { undo: d.undo, redo: d.redo }; if (d.rev !== S.rev + 1) { S.rev = d.rev; if (!pending.size) return resync(); } S.rev = d.rev; if (d.origin !== CLIENT) { for (const op of d.ops) applyOp(S.doc, op); S.sel = S.sel.filter(i => getLayer(S.doc, i)); emit('doc', { origin: d.origin }); } else emit('hist'); });
   es.addEventListener('doc', e => { const d = JSON.parse(e.data); take(d, d.why); });
   for (const k in handlers) es.addEventListener(k, e => handlers[k](JSON.parse(e.data)));

@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Volubile
+Name=Graphix
 GenericName=Motion design
 Comment=Infographie et motion design à la voix ou par un agent IA
-Exec=volubile --menu
-Icon=volubile
+Exec=graphix --menu
+Icon=graphix
 Terminal=false
 Categories=Graphics;
 Keywords=animation;video;infographie;graphisme;motion;

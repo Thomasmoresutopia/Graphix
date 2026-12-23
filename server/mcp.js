@@ -76,7 +76,7 @@ export async function handleRpc(app, msg, sess, viaApp) {
     case 'initialize': {
       sess.name = msg.params?.clientInfo?.title || msg.params?.clientInfo?.name || 'agent'; const v = msg.params?.protocolVersion;
       if (!viaApp) app.external(sess.name);
-      return reply({ protocolVersion: VERSIONS.includes(v) ? v : VERSIONS[1], capabilities: { tools: {} }, serverInfo: { name: 'volubile', title: 'Volubile', version: app.version }, instructions: 'Volubile is a live graphic and motion design editor. Call get_guide first, status to show your goal, then edit to build, and look to check the render.' });
+      return reply({ protocolVersion: VERSIONS.includes(v) ? v : VERSIONS[1], capabilities: { tools: {} }, serverInfo: { name: 'graphix', title: 'Graphix', version: app.version }, instructions: 'Graphix is a live graphic and motion design editor. Call get_guide first, status to show your goal, then edit to build, and look to check the render.' });
     }
     case 'ping': return reply({});
     case 'tools/list': return reply({ tools: TOOLS });

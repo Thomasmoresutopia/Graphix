@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orateur · Volubile</title>
+<title>Orateur · Graphix</title>
 <link rel="icon" href="/icone.svg">
 <link rel="stylesheet" href="/fonts/fonts.css">
 <style>
@@ -26,7 +26,7 @@ canvas{width:100%;display:block;background:#000}
 <script type="module">
 import { Show } from '/js/show.js';
 import { steps } from '/js/core.js';
-const $ = s => document.querySelector(s), net = new BroadcastChannel('volubile-presentation'), cmd = (c, arg) => net.postMessage({ type: 'cmd', cmd: c, arg }), icons = await fetch('/vendor/icons.json').then(r => r.json());
+const $ = s => document.querySelector(s), net = new BroadcastChannel('graphix-presentation'), cmd = (c, arg) => net.postMessage({ type: 'cmd', cmd: c, arg }), icons = await fetch('/vendor/icons.json').then(r => r.json());
 let now, nxt, list = [], began = Date.now(), last = {};
 async function load(doc, id) {
   now?.stop(); nxt?.stop(); const url = a => `/medias/${id}/${a.file}`; list = steps(doc); for (const c of [$('#now'), $('#next-w')]) c.style.aspectRatio = `${doc.width}/${doc.height}`;

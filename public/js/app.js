@@ -95,7 +95,7 @@ box.addEventListener('keydown', e => {
 });
 function send() { const t = box.value; if (!t.trim()) { if (S.busy) post('/api/agent', { action: 'stop' }); return; } box.classList.remove('interim'); box.value = ''; grow(); box.blur(); ask(t); }
 $('#send').onpointerdown = e => e.preventDefault(); $('#send').onclick = send; reply.onclick = () => { if (!String(getSelection()) && pane !== 'chat') UI.chat(); };
-$('#mic').onclick = () => { if (!localStorage.volubileVoix && voice.supported) { localStorage.volubileVoix = 1; toast('Votre navigateur transcrit la voix, en général par un service en ligne. « Agent et voix » propose une version hors ligne si votre navigateur en a une.', null, 8000); } voice.toggle(); };
+$('#mic').onclick = () => { if (!localStorage.graphixVoix && voice.supported) { localStorage.graphixVoix = 1; toast('Votre navigateur transcrit la voix, en général par un service en ligne. « Agent et voix » propose une version hors ligne si votre navigateur en a une.', null, 8000); } voice.toggle(); };
 voice.setHandler(t => presenting() ? spoken(t) : ask(t, true), t => presenting() ? quick(t) : instant(t));
 
 // ---------- panneaux à la demande ----------
@@ -117,7 +117,7 @@ on('context', ({ x, y }) => {
 
 // ---------- timeline et état ----------
 $('#t-play').onclick = toggle; $('#t-dur').onchange = e => { const r = parse(`durée ${e.target.value} secondes`, { doc: S.doc, sel: [], time: 0 }); if (r) commit(r[0].ops, { label: 'Durée' }); };
-on('settings', goalUi); on('play', () => { $('#t-play').replaceChildren(icon(S.playing ? 'pause' : 'play')); }); let na = ''; on('doc', () => { document.title = S.doc.name + ' · Volubile'; const k = S.id + Object.keys(S.doc.assets).join(); if (k !== na) { na = k; mediaPanel(); } });
+on('settings', goalUi); on('play', () => { $('#t-play').replaceChildren(icon(S.playing ? 'pause' : 'play')); }); let na = ''; on('doc', () => { document.title = S.doc.name + ' · Graphix'; const k = S.id + Object.keys(S.doc.assets).join(); if (k !== na) { na = k; mediaPanel(); } });
 
 // ---------- clavier ----------
 addEventListener('keydown', e => {
@@ -130,6 +130,6 @@ addEventListener('keydown', e => {
 // ---------- démarrage ----------
 (async () => {
   const [st, ic] = await Promise.all([fetch('/api/state').then(r => r.json()), fetch('/vendor/icons.json').then(r => r.json())]); S.icons = env.icons = ic; for (const k of ['settings', 'agents', 'templates', 'url', 'busy', 'brand', 'goal']) S[k] = st[k]; if (S.goal?.state !== 'busy') S.goal = { state: 'idle' }; theme(st.settings.theme); for (const b of document.querySelectorAll('[data-i]')) b.prepend(icon(b.dataset.i));
-  chat.append(h('p', { class: 'mut empty' }, 'Vos demandes et les réponses de l’agent s’affichent ici.')); S.id = st.id; take(st, 'open'); addPanel(); goalUi(); await fontsReady(); stage.start(); connect(handlers); voice.offline(); const first = !localStorage.volubileVu; localStorage.volubileVu = 1; if (first) play(0); else seek(Math.min(1.8, S.doc.duration / 2));
-})().catch(e => { document.body.append(h('div', { class: 'toast', style: { position: 'fixed', left: '20px', top: '60px' } }, 'Volubile n’a pas pu démarrer : ' + e.message)); console.error(e); });
-window.volubile = { S, ask, run, look, play, pause, seek, select, commit, env, present };
+  chat.append(h('p', { class: 'mut empty' }, 'Vos demandes et les réponses de l’agent s’affichent ici.')); S.id = st.id; take(st, 'open'); addPanel(); goalUi(); await fontsReady(); stage.start(); connect(handlers); voice.offline(); for (const k of ['Vu', 'Voix']) if (localStorage['volubile' + k]) localStorage['graphix' + k] = 1; const first = !localStorage.graphixVu; localStorage.graphixVu = 1; if (first) play(0); else seek(Math.min(1.8, S.doc.duration / 2));
+})().catch(e => { document.body.append(h('div', { class: 'toast', style: { position: 'fixed', left: '20px', top: '60px' } }, 'Graphix n’a pas pu démarrer : ' + e.message)); console.error(e); });
+window.graphix = { S, ask, run, look, play, pause, seek, select, commit, env, present };

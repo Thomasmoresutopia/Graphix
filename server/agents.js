@@ -34,44 +34,44 @@ export function launch(file, args, opt = {}) {
 }
 function kill(p) { if (!p || p.exitCode != null) return; try { WIN ? execFile('taskkill', ['/pid', String(p.pid), '/t', '/f'], () => { }) : process.kill(-p.pid, 'SIGTERM'); } catch { try { p.kill(); } catch { } } }
 
-const short = n => String(n || '').replace(/^mcp__volubile__|^mcp_volubile_|^volubile[_.]/, '');
+const short = n => String(n || '').replace(/^mcp__graphix__|^mcp_graphix_|^graphix[_.]/, '');
 const ADAPTERS = {
   local: { name: 'IA locale', install: 'https://ollama.com/download', local: true },
   claude: {
     name: 'Claude', bin: 'claude', install: 'https://code.claude.com/docs', persistent: true,
     env: () => ({ ENABLE_TOOL_SEARCH: 'false' }), // tous les outils tout de suite : un aller-retour de moins
-    args: (s, c) => ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--mcp-config', c.mcpFile, '--strict-mcp-config', '--tools', '', '--allowedTools', 'mcp__volubile', '--system-prompt-file', c.guideFile, ...(c.model ? ['--model', c.model] : []), ...(s ? ['--resume', s] : [])],
+    args: (s, c) => ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--mcp-config', c.mcpFile, '--strict-mcp-config', '--tools', '', '--allowedTools', 'mcp__graphix', '--system-prompt-file', c.guideFile, ...(c.model ? ['--model', c.model] : []), ...(s ? ['--resume', s] : [])],
     input: t => JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: t }] } }) + '\n',
     line(e, r) {
       if (e.session_id) r.session(e.session_id);
       if (e.type === 'stream_event' && !e.parent_tool_use_id) { const d = e.event; if (d.type === 'content_block_delta' && d.delta.type === 'text_delta') r.text(d.delta.text); else if (d.type === 'content_block_start' && d.content_block.type === 'text') r.block(); else if (d.type === 'content_block_start' && d.content_block.type === 'tool_use') r.tool(short(d.content_block.name)); }
       else if (e.type === 'result') r.done(e.is_error ? e.result || e.errors?.join(' ') || e.subtype || 'erreur' : null);
     },
-    connect: url => ['mcp', 'add', '--transport', 'http', '--scope', 'user', 'volubile', url],
+    connect: url => ['mcp', 'add', '--transport', 'http', '--scope', 'user', 'graphix', url],
   },
   codex: {
     name: 'Codex', bin: 'codex', install: 'https://developers.openai.com/codex', prelude: true,
-    args: (s, c) => ['exec', ...(s ? ['resume'] : []), '--json', '--skip-git-repo-check', '-c', 'sandbox_mode=read-only', '-c', `mcp_servers.volubile.url=${c.url}`, '-c', 'mcp_servers.volubile.default_tools_approval_mode=approve', ...(c.model ? ['-m', c.model] : []), ...(s ? [s] : []), '-'],
+    args: (s, c) => ['exec', ...(s ? ['resume'] : []), '--json', '--skip-git-repo-check', '-c', 'sandbox_mode=read-only', '-c', `mcp_servers.graphix.url=${c.url}`, '-c', 'mcp_servers.graphix.default_tools_approval_mode=approve', ...(c.model ? ['-m', c.model] : []), ...(s ? [s] : []), '-'],
     input: t => t,
     line(e, r) {
       if (e.thread_id) r.session(e.thread_id); const i = e.item;
       if (e.type === 'item.completed' && i?.type === 'agent_message') { r.block(); r.text(i.text); } else if (e.type === 'item.started' && i?.type === 'mcp_tool_call') r.tool(short(i.tool));
       else if (e.type === 'turn.failed') r.fail(e.error?.message); else if (e.type === 'error') r.fail(e.message);
     },
-    connect: url => ['mcp', 'add', 'volubile', '--url', url],
+    connect: url => ['mcp', 'add', 'graphix', '--url', url],
   },
   opencode: {
     name: 'OpenCode', bin: 'opencode', install: 'https://opencode.ai', prelude: true,
     args: (s, c) => ['run', '--format', 'json', ...(c.model ? ['-m', c.model] : []), ...(s ? ['-s', s] : [])],
-    env: c => ({ OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp: { volubile: { type: 'remote', url: c.url, enabled: true } }, permission: { edit: 'deny', bash: 'deny', webfetch: 'deny', external_directory: 'deny' } }) }),
+    env: c => ({ OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp: { graphix: { type: 'remote', url: c.url, enabled: true } }, permission: { edit: 'deny', bash: 'deny', webfetch: 'deny', external_directory: 'deny' } }) }),
     input: t => t,
     line(e, r) { if (e.sessionID) r.session(e.sessionID); if (e.type === 'text' && e.part?.text) { r.block(); r.text(e.part.text); } else if (e.type === 'tool_use') r.tool(short(e.part?.tool)); else if (e.type === 'error') r.fail(e.error?.data?.message || e.error?.name || 'erreur'); },
   },
   hermes: {
     name: 'Hermes', bin: 'hermes', install: 'https://hermes-agent.nousresearch.com', prelude: true, needsConnect: true, plain: true,
-    args: (s, c, t) => ['chat', '-Q', '--source', 'tool', '-t', 'volubile', ...(c.model ? ['-m', c.model] : []), ...(s ? ['--resume', s] : []), '-q', t],
-    raw(l, r) { const m = l.match(/^\s*session_id:\s*(\S+)/); if (m) r.session(m[1]); else if (/Unknown toolsets:.*volubile/.test(l)) r.fail('Hermes n’est pas encore relié à Volubile : tapez « agent », puis « Relier au terminal » en face de Hermes.'); else if (!/^\s*(Warning:|⚠|↻)/.test(l)) r.text(l.trimEnd() + '\n'); },
-    connect: url => ['config', 'set', 'mcp_servers.volubile.url', url],
+    args: (s, c, t) => ['chat', '-Q', '--source', 'tool', '-t', 'graphix', ...(c.model ? ['-m', c.model] : []), ...(s ? ['--resume', s] : []), '-q', t],
+    raw(l, r) { const m = l.match(/^\s*session_id:\s*(\S+)/); if (m) r.session(m[1]); else if (/Unknown toolsets:.*graphix/.test(l)) r.fail('Hermes n’est pas encore relié à Graphix : tapez « agent », puis « Relier au terminal » en face de Hermes.'); else if (!/^\s*(Warning:|⚠|↻)/.test(l)) r.text(l.trimEnd() + '\n'); },
+    connect: url => ['config', 'set', 'mcp_servers.graphix.url', url],
   },
   custom: {
     name: 'Autre agent', prelude: true, plain: true, raw(l, r) { r.text(l + '\n'); },
@@ -85,7 +85,7 @@ export class Agents {
   list() { return Object.entries(ADAPTERS).map(([k, a]) => ({ key: k, name: a.name, install: a.install, found: a.local ? !!this.local.choice() : k === 'custom' ? !!this.app.settings.customCommand : !!which(a.bin), ...(a.local ? { model: this.local.choice()?.m.id } : {}), connectable: !!a.connect })); }
   conf() {
     const url = `${this.app.url}/mcp?via=app`, mcpFile = path.join(this.files, 'mcp.json'), guideFile = path.join(this.files, 'guide.md');
-    fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { volubile: { type: 'http', url } } })); fs.writeFileSync(guideFile, GUIDE);
+    fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { graphix: { type: 'http', url } } })); fs.writeFileSync(guideFile, GUIDE);
     return { url, mcpFile, guideFile, model: (this.app.settings.models || {})[this.app.settings.agent] || '' };
   }
   status() { this.app.emit('agent', { state: this.busy ? 'busy' : 'idle', queue: this.queue.length }); }
@@ -125,7 +125,7 @@ export class Agents {
     if (input != null) p.stdin.write(input); if (!a.persistent) p.stdin.end();
   }
   finish(error) { if (!this.busy) return; this.app.setGoal({ state: error === 'arrêté' ? 'idle' : error ? 'error' : 'done', action: error && error !== 'arrêté' ? error : this.out.trim().slice(0, 600) }); this.app.emit('agent', { state: 'done', error: error || null, text: this.out.trim() }); this.busy = false; this.next(); }
-  connect(key) { // inscrit Volubile dans la configuration de l'agent, pour le piloter depuis son propre terminal
+  connect(key) { // inscrit Graphix dans la configuration de l'agent, pour le piloter depuis son propre terminal
     const a = ADAPTERS[key], bin = a?.connect && which(a.bin); if (!bin) return Promise.resolve({ ok: false, message: `${a?.name || key} est introuvable sur cet ordinateur.` });
     return new Promise(res => { let o = ''; const p = launch(bin, a.connect(`${this.app.url}/mcp`), { cwd: this.app.home }), t = setTimeout(() => kill(p), 40000); p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d); p.stdin.on('error', () => { }); p.stdin.end(); p.on('error', e => { clearTimeout(t); res({ ok: false, message: e.message }); }); p.on('close', c => { clearTimeout(t); const m = o.replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '').trim().slice(-400); res({ ok: c === 0 || /already exists/i.test(m), message: m }); }); });
   }

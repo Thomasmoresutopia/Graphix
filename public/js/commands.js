@@ -77,7 +77,7 @@ rule(`(?:ajoute|cree|mets|met|insere|dessine)(?: moi)? (?:un |une |des |deux )?(
 const lum = c => { const p = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255 || 0); return .3 * p[0] + .59 * p[1] + .11 * p[2]; };
 export const names = COLORS;
 
-const POLITE = /^(?:(?:ok|bon|alors|euh|et|puis|ensuite|voila|maintenant|s'il te plait|stp|volubile|est-ce que tu peux|tu peux|peux-tu|je veux que tu|vas-y)[ ,]+)+|[ ,]*(?:s'il te plait|stp|merci)$/g;
+const POLITE = /^(?:(?:ok|bon|alors|euh|et|puis|ensuite|voila|maintenant|s'il te plait|stp|graphix|volubile|est-ce que tu peux|tu peux|peux-tu|je veux que tu|vas-y)[ ,]+)+|[ ,]*(?:s'il te plait|stp|merci)$/g;
 function one(raw, x) {
   // texte libre : ajoute un titre « … », écris …, remplace le texte par …
   let m = raw.match(/^(?:ajoute|écris|ecris|crée|mets)\s+(?:(?:un|le|une)\s+)?(titre|sous-titre|texte|phrase)?\s*(?:qui dit|avec écrit|avec le texte|intitulé|disant|:)\s*[«"“]?\s*(.+?)\s*[»"”]?$/i) || raw.match(/^(?:ajoute|écris|ecris|crée|mets)\s+(?:(?:un|le|une)\s+)?(titre|sous-titre|texte|phrase)?\s*[«"“]\s*(.+?)\s*[»"”]$/i);

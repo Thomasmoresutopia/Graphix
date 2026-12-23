@@ -1,0 +1,10 @@
+{
+  "name": "volubile",
+  "version": "1.0.0",
+  "description": "Infographie et motion design pilotés à la voix, au texte ou par un agent IA (MCP).",
+  "type": "module",
+  "bin": { "volubile": "server/index.js" },
+  "scripts": { "start": "node server/index.js", "test": "node --test tests/base.test.js" },
+  "engines": { "node": ">=20" },
+  "private": true
+}

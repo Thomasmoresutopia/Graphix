@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+// Volubile : serveur local. Sert l'éditeur, garde le projet, et ouvre le pilotage par agent (MCP).
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { newDoc, applyOp } from '../public/js/core.js';
+import { handleRpc } from './mcp.js';
+import { Agents, which } from './agents.js';
+import { TEMPLATES } from './templates.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), PUB = path.join(ROOT, 'public');
+const argv = process.argv.slice(2), opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
+const PORT = +opt('port', process.env.VOLUBILE_PORT || 4747), HOME = path.resolve(opt('dossier', process.env.VOLUBILE_HOME || path.join(os.homedir(), 'Volubile')));
+const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', txt: 'text/plain; charset=utf-8', zip: 'application/zip' };
+const KIND = { image: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'], video: ['mp4', 'webm', 'mov'], audio: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'], font: ['ttf', 'otf', 'woff', 'woff2'] };
+const ext = f => path.extname(f).slice(1).toLowerCase(), safe = s => String(s).normalize('NFC').replace(/[^\p{L}\p{N} ._()-]+/gu, '-').replace(/^\.+/, '').trim().slice(0, 100) || 'fichier';
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const writeFile = (f, s) => { fs.writeFileSync(f + '.tmp', s); fs.renameSync(f + '.tmp', f); };
+
+class App {
+  constructor() {
+    this.version = readJson(path.join(ROOT, 'package.json'), {}).version; this.home = HOME; this.url = `http://127.0.0.1:${PORT}`;
+    this.dir = path.join(HOME, 'projets'); this.exports = path.join(HOME, 'exports'); fs.mkdirSync(this.dir, { recursive: true }); fs.mkdirSync(this.exports, { recursive: true });
+    this.clients = new Set(); this.asks = new Map(); this.view = { selection: [], time: 0 }; this.ext = new Map(); this.rev = 0;
+    this.icons = readJson(path.join(PUB, 'vendor/icons.json'), {}); this.settings = readJson(path.join(HOME, 'reglages.json'), {}); this.agents = new Agents(this);
+    if (!this.settings.agent) this.settings.agent = ['claude', 'codex', 'opencode', 'hermes'].find(k => which(k)) || 'claude';
+    if (!(this.settings.project && fs.existsSync(this.file(this.settings.project))) ) { const p = this.listProjects()[0]; if (p) this.settings.project = p.id; else { this.settings.project = null; } }
+    this.settings.project ? this.load(this.settings.project) : this.create(TEMPLATES[0].make());
+  }
+  file(id) { return path.join(this.dir, path.basename(String(id)), 'projet.json'); }
+  emit(type, data) { const s = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of this.clients) c.res.write(s); }
+  saveSettings(p) { Object.assign(this.settings, p); writeFile(path.join(HOME, 'reglages.json'), JSON.stringify(this.settings, null, 2)); }
+  // --- projets
+  load(id) { const d = readJson(this.file(id)); if (!d?.layers) throw new Error('Projet introuvable ou illisible : ' + id); this.id = path.basename(String(id)); this.doc = newDoc(d); this.undo = []; this.redo = []; this.view = { selection: [], time: 0 }; this.saveSettings({ project: this.id }); }
+  create(doc) { this.id = new Date().toISOString().slice(0, 10) + '-' + crypto.randomBytes(3).toString('hex'); this.doc = newDoc(doc); this.undo = []; this.redo = []; this.view = { selection: [], time: 0 }; fs.mkdirSync(path.join(this.dir, this.id, 'medias'), { recursive: true }); this.save(true); this.saveSettings({ project: this.id }); }
+  save(now) { clearTimeout(this.timer); const id = this.id, w = () => { this.timer = null; writeFile(this.file(id), JSON.stringify(this.doc)); }; now ? w() : this.timer = setTimeout(w, 400); }
+  flush() { if (this.timer) this.save(true); }
+  sync(why) { this.rev++; this.emit('doc', { doc: this.doc, id: this.id, rev: this.rev, why, ...this.hist() }); }
+  hist() { return { undo: this.undo.at(-1)?.label ?? null, redo: this.redo.at(-1)?.label ?? null }; }
+  listProjects() { return fs.readdirSync(this.dir).filter(d => fs.existsSync(this.file(d))).map(d => { const j = readJson(this.file(d), {}); return { id: d, name: j.name, width: j.width, height: j.height, duration: j.duration, layers: j.layers?.length, modified: fs.statSync(this.file(d)).mtimeMs, current: d === this.id }; }).sort((a, b) => b.modified - a.modified); }
+  openProject(id) { this.flush(); this.load(id); this.sync('open'); }
+  newProject(o = {}) { this.flush(); const t = TEMPLATES.find(t => t.id === o.template); this.create({ ...(t ? t.make() : {}), ...Object.fromEntries(Object.entries(o).filter(([k, v]) => v != null && k !== 'template')) }); this.sync('open'); }
+  removeProject(id) { // on déplace dans une corbeille plutôt que d'effacer
+    id = path.basename(String(id)); if (!fs.existsSync(this.file(id))) return; const bin = path.join(HOME, 'corbeille'); fs.mkdirSync(bin, { recursive: true }); this.flush(); fs.renameSync(path.join(this.dir, id), path.join(bin, id + '-' + Date.now()));
+    if (id === this.id) { const p = this.listProjects()[0]; p ? this.load(p.id) : this.create({}); this.sync('open'); }
+  }
+  // --- modifications
+  apply(ops, { label = '', merge = null, origin = '' } = {}) {
+    const warnings = [], last = this.undo.at(-1), now = Date.now();
+    if (!(merge && last?.merge === merge && !this.redo.length && (merge.startsWith('turn') || now - last.at < 1500))) { this.undo.push({ snap: JSON.stringify(this.doc), label, merge, at: now }); if (this.undo.length > 150) this.undo.shift(); } else last.at = now;
+    this.redo = []; const done = [];
+    for (const op of ops) { const p = op.layer || op.set; if (p && typeof p.icon === 'string' && !this.icons[p.icon]) { const alt = this.searchIcons(p.icon.replace(/-\d+$/, '').replace(/-/g, ' '), 1)[0]; warnings.push(`icon "${p.icon}" does not exist${alt ? `, used "${alt}"` : ''}`); if (alt) p.icon = alt; } }
+    for (const op of ops) try { applyOp(this.doc, op, warnings); done.push(op); } catch (e) { warnings.push(`${op?.op} : ${e.message}`); }
+    this.rev++; this.emit('ops', { ops: done, origin, rev: this.rev, ...this.hist() }); this.save(); return warnings;
+  }
+  history(dir) { const from = this[dir], to = dir === 'undo' ? this.redo : this.undo, h = from.pop(); if (!h) return false; to.push({ snap: JSON.stringify(this.doc), label: h.label, at: 0 }); const assets = this.doc.assets; this.doc = JSON.parse(h.snap); this.doc.assets = { ...assets, ...this.doc.assets }; this.save(); this.sync('history'); return h.label || true; }
+  // --- médias
+  async addAsset(name, stream, meta = {}) {
+    const e = ext(name), kind = Object.keys(KIND).find(k => KIND[k].includes(e)); if (!kind) throw new Error(`Format non pris en charge : .${e}`);
+    const id = 'm' + crypto.randomBytes(4).toString('hex'), dir = path.join(this.dir, this.id, 'medias'), file = `${id}.${e}`, pid = this.id; fs.mkdirSync(dir, { recursive: true });
+    await new Promise((ok, ko) => { const w = fs.createWriteStream(path.join(dir, file)); stream.on('error', ko); w.on('error', ko); w.on('finish', ok); stream.pipe(w); });
+    const a = { id, name: safe(name), kind, file, ...(kind === 'font' ? { family: safe(path.basename(name, path.extname(name))).replace(/[-_]+/g, ' ') } : {}), ...meta };
+    if (pid !== this.id) throw new Error('Le projet a changé pendant l’import.'); this.doc.assets[id] = a; this.rev++; this.emit('ops', { ops: [{ op: 'asset', asset: a }], rev: this.rev, ...this.hist() }); this.save(); return a;
+  }
+  async importPath(p) {
+    p = p.replace(/^~(?=[\\/])/, os.homedir()); if (!path.isAbsolute(p)) throw new Error('Donnez un chemin absolu.'); if (!Object.values(KIND).flat().includes(ext(p))) throw new Error('Seuls les images, vidéos, sons et polices peuvent être importés.');
+    const st = fs.statSync(p, { throwIfNoEntry: false }); if (!st?.isFile()) throw new Error('Fichier introuvable : ' + p);
+    const a = await this.addAsset(path.basename(p), fs.createReadStream(p)); try { Object.assign(a, await this.ask('probe', { id: a.id }, 15000)); this.emit('ops', { ops: [{ op: 'asset', asset: a }], rev: ++this.rev, ...this.hist() }); this.save(); } catch { } return a;
+  }
+  searchIcons(q, n = 60) { const w = String(q || '').toLowerCase().split(/[\s,]+/).filter(Boolean), r = []; for (const [k, [, tags]] of Object.entries(this.icons)) { let s = 0; for (const x of w) s += k === x ? 6 : k.split('-').includes(x) ? 4 : k.includes(x) ? 2 : (' ' + tags + ' ').includes(' ' + x + ' ') ? 2 : tags.includes(x) ? 1 : 0; if (s) r.push([s - k.length / 100, k]); } return r.sort((a, b) => b[0] - a[0]).slice(0, n).map(x => x[1]); }
+  // --- demandes à l'éditeur ouvert (rendu, export)
+  async ask(kind, params, ms = 20000) {
+    if (!this.clients.size) { openWindow(this.url); for (let i = 0; i < 60 && !this.clients.size; i++) await new Promise(r => setTimeout(r, 250)); if (!this.clients.size) throw new Error(`L'éditeur n'est pas ouvert. Ouvrez ${this.url} dans Chrome ou Edge.`); await new Promise(r => setTimeout(r, 1200)); }
+    const rid = crypto.randomUUID(), c = [...this.clients].sort((a, b) => b.seen - a.seen)[0];
+    return new Promise((ok, ko) => { const t = setTimeout(() => { this.asks.delete(rid); ko(new Error("L'éditeur n'a pas répondu à temps. Sa fenêtre est peut-être réduite ou fermée.")); }, ms); this.asks.set(rid, r => { clearTimeout(t); this.asks.delete(rid); r.error ? ko(new Error(r.error)) : ok(r); }); c.res.write(`event: ask\ndata: ${JSON.stringify({ rid, kind, params })}\n\n`); });
+  }
+  external(name) { const was = this.ext.get(name); this.ext.set(name, Date.now()); if (!was || Date.now() - was > 60000) this.emit('external', { names: this.externals() }); }
+  externals() { return [...this.ext].filter(([, t]) => Date.now() - t < 10 * 60000).map(([n]) => n); }
+  state() { const { customCommand, ...s } = this.settings; return { doc: this.doc, id: this.id, rev: this.rev, ...this.hist(), settings: { ...s, customCommand }, agents: this.agents.list(), busy: this.agents.busy, templates: TEMPLATES.map(({ id, name, desc }) => ({ id, name, desc })), externals: this.externals(), url: this.url, home: HOME, version: this.version, platform: process.platform }; }
+}
+
+function openWindow(url) {
+  if (argv.includes('--sans-fenetre') || process.env.VOLUBILE_NO_OPEN) return;
+  const P = process.platform, pf = [process.env['ProgramFiles'], process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);
+  const c = P === 'win32' ? pf.flatMap(d => [path.join(d, 'Google/Chrome/Application/chrome.exe')]).concat(pf.map(d => path.join(d, 'Microsoft/Edge/Application/msedge.exe'))) : P === 'darwin' ? ['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Chromium'].flatMap(n => [`/Applications/${n}.app/Contents/MacOS/${n}`, path.join(os.homedir(), `Applications/${n}.app/Contents/MacOS/${n}`)]) : ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge'].map(which).filter(Boolean);
+  const bin = c.find(f => fs.existsSync(f)), run = (b, a) => { const p = spawn(b, a, { detached: true, stdio: 'ignore' }); p.on('error', () => { }); p.unref(); };
+  if (bin) run(bin, [`--app=${url}`, '--window-size=1500,950']); else P === 'win32' ? run('cmd.exe', ['/c', 'start', '', url]) : run(P === 'darwin' ? 'open' : 'xdg-open', [url]);
+}
+const reveal = d => { const p = spawn(process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [d], { detached: true, stdio: 'ignore' }); p.on('error', () => { }); p.unref(); };
+
+const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]), ORIGINS = new Set([...HOSTS].map(h => 'http://' + h)), sessions = new Map();
+const body = (req, max = 20e6) => new Promise((ok, ko) => { const c = []; let n = 0; req.on('data', d => { n += d.length; if (n > max) { ko(new Error('Trop volumineux')); req.destroy(); } else c.push(d); }).on('end', () => ok(Buffer.concat(c))).on('error', ko); });
+
+function sendFile(req, res, f, cache = 'no-cache') {
+  const st = fs.statSync(f, { throwIfNoEntry: false }); if (!st?.isFile()) { res.writeHead(404).end('Introuvable'); return; }
+  const h = { 'content-type': MIME[ext(f)] || 'application/octet-stream', 'cache-control': cache, 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff', ...(ext(f) === 'svg' ? { 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:" } : {}) }, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m && st.size) { const a = m[1] ? +m[1] : Math.max(0, st.size - +m[2]), b = m[1] && m[2] ? Math.min(+m[2], st.size - 1) : st.size - 1; if (a > b) { res.writeHead(416, { 'content-range': `bytes */${st.size}` }).end(); return; } res.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${st.size}`, 'content-length': b - a + 1 }); fs.createReadStream(f, { start: a, end: b }).pipe(res); return; }
+  res.writeHead(200, { ...h, 'content-length': st.size }); fs.createReadStream(f).pipe(res);
+}
+const inside = (dir, rel) => { const f = path.resolve(dir, '.' + path.sep + rel); return f.startsWith(dir + path.sep) ? f : null; };
+
+let app;
+const server = http.createServer(async (req, res) => {
+  const json = (d, c = 200) => res.writeHead(c, { 'content-type': 'application/json' }).end(JSON.stringify(d));
+  try {
+    // Seule cette machine et cette page peuvent piloter l'application : on refuse les sites web tiers.
+    if (!HOSTS.has(req.headers.host) || (req.headers.origin && !ORIGINS.has(req.headers.origin))) return res.writeHead(403).end('Refusé');
+    const u = new URL(req.url, app.url), p = decodeURIComponent(u.pathname), q = u.searchParams;
+    if (p === '/mcp') {
+      if (req.method === 'DELETE') { sessions.delete(req.headers['mcp-session-id']); return res.writeHead(200).end(); }
+      if (req.method !== 'POST') return res.writeHead(405, { allow: 'POST, DELETE' }).end();
+      let m; try { m = JSON.parse(await body(req)); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400); }
+      let sid = req.headers['mcp-session-id'], s = sessions.get(sid) || {}; const list = Array.isArray(m) ? m : [m];
+      if (list.some(x => x?.method === 'initialize')) { sid = crypto.randomUUID(); s = {}; sessions.set(sid, s); if (sessions.size > 200) sessions.delete(sessions.keys().next().value); res.setHeader('mcp-session-id', sid); }
+      const out = []; for (const x of list) { const r = await handleRpc(app, x, s, q.get('via') === 'app'); if (r) out.push(r); }
+      return out.length ? json(Array.isArray(m) ? out : out[0]) : res.writeHead(202).end();
+    }
+    if (req.method === 'GET') {
+      if (p === '/api/state') return json(app.state());
+      if (p === '/api/projects') return json(app.listProjects());
+      if (p === '/api/icons') return json(app.searchIcons(q.get('q'), 120));
+      if (p === '/api/events') {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); const c = { res, seen: Date.now(), id: q.get('id') }; app.clients.add(c); res.write(`event: hello\ndata: ${JSON.stringify({ rev: app.rev, id: app.id })}\n\n`);
+        const k = setInterval(() => res.write(': \n\n'), 20000); req.on('close', () => { clearInterval(k); app.clients.delete(c); }); return;
+      }
+      if (p.startsWith('/medias/')) { const [, , pid, file] = p.split('/'); return sendFile(req, res, path.join(app.dir, path.basename(pid || 'x'), 'medias', path.basename(file || 'x')), 'max-age=31536000, immutable'); }
+      const f = inside(PUB, p === '/' ? 'index.html' : p.slice(1)); return f ? sendFile(req, res, f, p.startsWith('/fonts/') ? 'max-age=86400' : 'no-cache') : res.writeHead(404).end();
+    }
+    if (req.method !== 'POST') return res.writeHead(405).end();
+    if (p === '/api/assets') return json(await app.addAsset(q.get('name') || 'fichier', req, JSON.parse(q.get('meta') || '{}')));
+    if (p === '/api/export') { let f = safe(q.get('name') || 'export'), e = path.extname(f), b = path.basename(f, e), i = 2; if (!MIME[e.slice(1)]) throw new Error('Format inconnu'); while (fs.existsSync(path.join(app.exports, f))) f = `${b} ${i++}${e}`; const full = path.join(app.exports, f); await new Promise((ok, ko) => { const w = fs.createWriteStream(full); req.on('error', ko); w.on('error', ko).on('finish', ok); req.pipe(w); }); return json({ path: full, name: f, size: fs.statSync(full).size }); }
+    const b = JSON.parse((await body(req, 60e6)).toString() || '{}');
+    const client = [...app.clients].find(c => c.id === b.client); if (client) client.seen = Date.now();
+    switch (p) {
+      case '/api/ops': { const w = app.apply(b.ops, { label: b.label, merge: b.merge, origin: b.client }); return json({ rev: app.rev, warnings: w }); }
+      case '/api/history': return json({ label: app.history(b.dir === 'redo' ? 'redo' : 'undo') });
+      case '/api/view': app.view = { selection: b.selection || [], time: +(+b.time || 0).toFixed(3) }; return json({});
+      case '/api/prompt': app.view = { selection: b.selection || [], time: +(+b.time || 0).toFixed(3) }; app.agents.prompt(b.text, b.voice); return json({});
+      case '/api/agent': if (b.action === 'stop') app.agents.stop(); if (b.action === 'reset') app.agents.reset(); if (b.action === 'connect') return json(await app.agents.connect(b.key)); return json({});
+      case '/api/settings': { const o = {}; for (const k of ['agent', 'models', 'customCommand', 'speak', 'voiceLang', 'voiceMode', 'theme']) if (k in b) o[k] = b[k]; if ('agent' in o || 'models' in o || 'customCommand' in o) app.agents.stop(); app.saveSettings(o); return json({ settings: app.settings, agents: app.agents.list() }); }
+      case '/api/projects': app.agents.reset(); if (b.action === 'open') app.openProject(b.id); else if (b.action === 'delete') app.removeProject(b.id); else app.newProject({ template: b.template, name: b.name, width: b.width, height: b.height }); return json({ id: app.id });
+      case '/api/answer': app.asks.get(b.rid)?.(b); return json({});
+      case '/api/reveal': reveal(app.exports); return json({});
+    }
+    res.writeHead(404).end();
+  } catch (e) { if (!res.headersSent) json({ error: e.message }, 400); else res.end(); }
+});
+server.on('error', async e => {
+  if (e.code !== 'EADDRINUSE') throw e;
+  const s = await fetch(`http://127.0.0.1:${PORT}/api/state`).then(r => r.json()).catch(() => null);
+  if (s?.version) { console.log('Volubile est déjà lancé, j’ouvre sa fenêtre.'); openWindow(`http://127.0.0.1:${PORT}`); setTimeout(() => process.exit(0), 500); } else { console.error(`Le port ${PORT} est occupé par un autre logiciel. Relancez avec : --port 4848`); process.exit(1); }
+});
+server.requestTimeout = 0;
+server.listen(PORT, '127.0.0.1', () => {
+  app = new App(); console.log(`\n  Volubile ${app.version} est prêt : ${app.url}\n  Vos projets et exports : ${HOME}\n  Pilotage par un agent (MCP) : ${app.url}/mcp\n\n  Gardez cette fenêtre ouverte pendant que vous travaillez. Ctrl+C pour quitter.\n`); openWindow(app.url);
+});
+const bye = () => { try { app?.flush(); app?.agents.shutdown(); } catch { } process.exit(0); };
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, bye);

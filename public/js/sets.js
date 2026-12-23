@@ -19,7 +19,7 @@ const inside = s => SETS[s]?.[1] === 'in';
 export function lightFor(set, time, weather) { // la lumière du lieu, posée sur les personnages et les objets
   if (set === 'underwater') return { color: '#1f6f9a', amount: .24 }; if (set === 'cave') return { color: '#241b3d', amount: .3 }; if (set === 'space') return { color: '#2a2f66', amount: .14 };
   if (inside(set)) return time === 'night' ? { color: '#3b2a4a', amount: .16 } : time === 'sunset' ? { color: '#c9663e', amount: .08 } : null;
-  return { dawn: { color: '#e88f77', amount: .08 }, sunset: { color: '#a83f4a', amount: .17 }, night: { color: '#16214f', amount: .42 } }[time] || (/rain|storm|fog/.test(weather) ? { color: '#5b6b80', amount: .14 } : null);
+  return { dawn: { color: '#e88f77', amount: .08 }, sunset: { color: '#a83f4a', amount: .17 }, night: { color: '#1b2a63', amount: .3 } }[time] || (/rain|storm|fog/.test(weather) ? { color: '#5b6b80', amount: .14 } : null);
 }
 
 const cache = new Map();

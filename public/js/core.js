@@ -3,7 +3,7 @@
 export const TYPES = {
   text: 'Texte', counter: 'Compteur', rect: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygone', star: 'Étoile',
   line: 'Ligne', path: 'Tracé', icon: 'Icône', chart: 'Graphique', image: 'Image', video: 'Vidéo', audio: 'Son',
-  pattern: 'Motif', group: 'Groupe',
+  pattern: 'Motif', group: 'Groupe', character: 'Personnage', decor: 'Décor', prop: 'Objet',
 };
 export const CHARTS = { column: 'Colonnes', bar: 'Barres', line: 'Courbe', area: 'Aire', donut: 'Anneau', pie: 'Camembert', progress: 'Jauge', radial: 'Jauge ronde', pictogram: 'Pictogrammes' };
 export const PATTERNS = { dots: 'Points', grid: 'Grille', lines: 'Rayures', waves: 'Vagues', particles: 'Particules', confetti: 'Confettis', burst: 'Rayons', grain: 'Grain' };
@@ -106,11 +106,15 @@ export const DEFAULTS = {
   audio: { volume: 1, trimIn: 0, fadeIn: 0, fadeOut: 0 },
   pattern: { pattern: 'dots', w: 0, h: 0, fill: '#191919', gap: 60, amount: 60, size: 10, speed: 1, seed: 1 },
   group: {},
+  character: { h: 540, mood: 'neutral', face: 1 },
+  decor: { set: 'forest', time: 'day', weather: 'none', seed: 1, w: 0, h: 0 },
+  prop: { prop: 'tree', h: 300 },
 };
 const ANIMATABLE_COLOR = ['fill', 'stroke', 'accentFill', 'ink'];
 export const ANIMATABLE = ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity', 'skewX', 'blur', 'w', 'h', 'radius', 'size', 'tracking', 'strokeWidth', 'trimStart', 'trimEnd', 'trimOffset', 'progress', 'inner', 'volume', 'lineHeight', 'value', 'amount', 'gap', 'zoom', ...ANIMATABLE_COLOR];
 const COMMON = ['id', 'type', 'name', 'start', 'dur', 'parent', 'hidden', 'locked', 'depth', 'matte', 'matteInvert', 'shadow', 'glow', 'enter', 'exit', 'loop', 'keys', 'along', 'fill', 'stroke', 'strokeWidth', 'strokeOver', 'cap', 'dash', 'trimStart', 'trimEnd', 'trimOffset', 'progress', 'filter', 'asset', 'motionBlur', 'note', ...Object.keys(BASE)];
-const EXTRA = { text: ['accent', 'accentFill', 'upper', 'box'], counter: ['value', 'box', 'suffixSize'], chart: ['max', 'min', 'data', 'colors', 'highlight', 'columns', 'icon', 'thickness', 'total', 'center'], path: ['fillRule'], pattern: ['colors'], video: ['muted'], image: ['zoom', 'panX', 'panY'] };
+const EXTRA = { text: ['accent', 'accentFill', 'upper', 'box'], counter: ['value', 'box', 'suffixSize'], chart: ['max', 'min', 'data', 'colors', 'highlight', 'columns', 'icon', 'thickness', 'total', 'center'], path: ['fillRule'], pattern: ['colors'], video: ['muted'], image: ['zoom', 'panX', 'panY'], character: ['cast', 'look', 'acts', 'noShadow'], decor: ['plane', 'color'], prop: ['color', 'flip', 'open', 'fire', 'snow', 'night'], group: ['shot', 'camera'], audio: ['who', 'text', 'env', 'repeat', 'beat'] };
+EXTRA.text.push('sub');
 const NUM = new Set([...ANIMATABLE.filter(k => !ANIMATABLE_COLOR.includes(k)), 'start', 'dur', 'from', 'to', 'decimals', 'countDur', 'weight', 'trimIn', 'speed', 'fadeIn', 'fadeOut', 'depth', 'sides', 'growDur', 'growStagger', 'seed']);
 
 export function knownProps(type) { return new Set([...COMMON, ...Object.keys(DEFAULTS[type] || {}), ...(EXTRA[type] || [])]); }
@@ -133,7 +137,7 @@ function clean(type, p, warnings, doc) {
       if (v && v.preset && !set[v.preset]) { warnings?.push(`${k}.preset inconnu « ${v.preset} ». Valeurs : ${Object.keys(set).join(', ')}`); continue; }
     }
     if (k === 'keys' && v) v = cleanKeys(v, warnings);
-    if (k === 'asset' && v && doc && !doc.assets[v]) warnings?.push(`média introuvable : ${v}`);
+    if (k === 'asset' && v && doc && !doc.assets[v] && !/^son-/.test(v)) warnings?.push(`média introuvable : ${v}`);
     out[k] = v;
   }
   if (type === 'chart') {
@@ -149,6 +153,7 @@ function clean(type, p, warnings, doc) {
   }
   if (out.points && !(Array.isArray(out.points) && out.points.length > 1 && out.points.every(q => Array.isArray(q) && q.length > 1))) { warnings?.push('points doit être [[x,y],[x,y],…]'); delete out.points; }
   if (out.pattern && !PATTERNS[out.pattern]) { warnings?.push(`motif inconnu. Valeurs : ${Object.keys(PATTERNS).join(', ')}`); delete out.pattern; }
+  if (out.camera?.keys) out.camera = { ...out.camera, keys: cleanKeys(out.camera.keys, warnings) };
   if (out.dur != null) out.dur = Math.max(.05, out.dur);
   if (typeof out.text !== 'undefined' && out.text !== null) out.text = String(out.text);
   return out;
@@ -196,7 +201,7 @@ export function applyOp(doc, op, warnings) {
   switch (op.op) {
     case 'doc': {
       const s = op.set || {};
-      for (const k of ['name', 'background', 'palette', 'camera', 'guides', 'theme']) if (k in s) s[k] === null ? delete doc[k] : doc[k] = s[k];
+      for (const k of ['name', 'background', 'palette', 'camera', 'guides', 'theme', 'cast', 'kind', 'subtitles']) if (k in s) s[k] === null ? delete doc[k] : doc[k] = s[k];
       const od = doc.duration;
       const num = (k, a, b) => { if (k in s) { const n = +s[k]; if (isFinite(n)) doc[k] = clamp(n, a, b); } };
       const ow = doc.width, oh = doc.height;
@@ -215,7 +220,7 @@ export function applyOp(doc, op, warnings) {
       let id = /^[\w-]{1,60}$/.test(src.id || '') ? src.id : uid();
       if (getLayer(doc, id)) { const n = uid(id + '-'); warnings?.push(`l'identifiant « ${id} » existait déjà, le calque s'appelle « ${n} »`); id = n; }
       const l = { id, type, name: src.name || '', x: src.parent ? 0 : doc.width / 2, y: src.parent ? 0 : doc.height / 2, start: 0, ...structuredClone(DEFAULTS[type]) };
-      if (type === 'pattern' || type === 'video') { l.w = doc.width; l.h = doc.height; }
+      if (['pattern', 'video', 'decor'].includes(type)) { l.w = doc.width; l.h = doc.height; }
       if (type === 'path' && src.fill && !src.stroke) delete l.stroke;
       merge(l, clean(type, src, warnings, doc)); l.id = id;
       if (l.dur == null) { const g = l.parent && getLayer(doc, l.parent); l.dur = Math.max(.1, +((g?.type === 'group' ? g.dur : doc.duration) - l.start).toFixed(3)); }
@@ -263,6 +268,7 @@ function cleanSteps(list, max, warnings) {
 export const isBlank = doc => !doc.layers.some(l => !(l.depth === 0 && l.locked)); // rien d'autre que le logo de la charte
 export const scenes = doc => doc.layers.filter(l => l.type === 'group' && !l.parent && !l.hidden && l.dur < doc.duration * .95).sort((a, b) => a.start - b.start);
 export function steps(doc) {
+  if (doc.kind === 'film' && !doc.steps?.length) return [{ t: doc.duration, auto: true }]; // un film se joue d'une traite
   if (doc.steps?.length) { const g = scenes(doc); return doc.steps.map(q => { const l = !q.note && g.findLast(l => l.start <= q.t); return { ...(l?.note && l.start + l.dur >= q.t ? { note: l.note } : {}), ...q, t: Math.min(q.t, doc.duration) }; }); }
   const g = scenes(doc); if (g.length < 2) return [{ t: doc.duration, auto: true }]; const out = [];
   g.forEach((l, i) => { const n = g[i + 1], x = l.exit?.preset && l.exit.preset !== 'none' ? (l.exit.dur ?? .6) + (l.exit.delay || 0) : 0, t = Math.min(l.start + l.dur - x, n ? n.start : 1e9, doc.duration) - (x || n ? .02 : 0); if (t > (out.at(-1)?.t ?? 0) + .1) out.push({ t: +t.toFixed(3), name: l.name || '', ...(l.note ? { note: l.note } : {}), id: l.id, auto: true }); });
@@ -346,3 +352,4 @@ export function fmtNumber(v, l) {
 }
 export function rng(seed) { let a = (seed * 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 export const label = l => l.name || (l.type === 'text' ? l.text.replace(/\n/g, ' ').slice(0, 40) : l.type === 'chart' ? CHARTS[l.chart] : TYPES[l.type]);
+

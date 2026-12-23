@@ -1,4 +1,5 @@
 // Scènes prêtes à l'emploi : l'agent (ou l'import d'un PowerPoint) donne le contenu, ce fichier fait la mise en page et l'animation.
+import { shotOps, castOps, musicOps, voicedOps } from './film.js';
 import { CHARTS, theme as brandTheme, contrast, readable, hexMix, rgba, getLayer, scenes, descendants, clamp, uid, isBlank } from './core.js';
 
 // Largeur de chaque caractère (de l'espace au tilde, en millièmes, base 36) : le serveur n'a pas de canvas pour mesurer.
@@ -141,6 +142,7 @@ export function sceneOps(doc, spec, brand) {
 export const themeOps = (doc, name, brand) => { const t = brand?.colors?.length ? null : THEMES[name]; return [{ op: 'doc', set: t ? { background: t.bg, palette: [...t.c], theme: name } : {} }]; };
 // Développe les raccourcis « scene » et « theme » en opérations ordinaires, une par une
 export function expand(doc, op, brand) {
+  if (op.op === 'shot') { const q = { ...op, ...(typeof op.shot === 'object' ? op.shot : {}) }, r = shotOps(doc, q); op.notes = q.notes; op.made = r.id; return r.ops; } if (op.op === 'cast') return castOps(doc, op); if (op.op === 'voiced') return voicedOps(doc, op); if (op.op === 'music') return musicOps(doc, op);
   if (op.op === 'theme') return themeOps(doc, op.name || op.theme, brand); if (op.op !== 'scene') return [op]; const s = { ...op, ...(op.scene || op.set || {}) }, r = sceneOps(doc, s, brand); op.made = r.id; return r.ops;
 }
 export const ripple = (doc, id) => { const all = scenes(doc), i = all.findIndex(l => l.id === id), s = all[i], n = all[i + 1]; if (!s) return [{ op: 'remove', id }]; const gone = n ? n.start - s.start : s.dur - (all[i - 1] ? Math.max(0, all[i - 1].start + all[i - 1].dur - s.start) : 0), ops = [{ op: 'remove', id }]; if (!(gone > 0) || all.length < 2) return ops; for (const l of doc.layers) if (!l.parent && l.id !== id && l.start > s.start + .01) ops.push({ op: 'update', id: l.id, set: { start: +(l.start - gone).toFixed(3) } }); const d = +(doc.duration - gone).toFixed(3); ops.push({ op: 'doc', set: { duration: d, ...(doc.steps ? { steps: doc.steps.filter(q => q.t < s.start + .01 || q.t >= s.start + gone).map(q => q.t < s.start + .01 ? q : { ...q, t: q.t - gone }) } : {}) } }); for (const l of doc.layers) if (!l.parent && l.depth === 0 && l.start + l.dur > d) ops.push({ op: 'update', id: l.id, set: { dur: d - l.start } }); return ops; };
@@ -149,7 +151,7 @@ export const ripple = (doc, id) => { const all = scenes(doc), i = all.findIndex(
 const covers = (doc, l) => doc.layers.some(q => q.parent === l.id && q.type === 'rect' && q.w >= doc.width && q.h >= doc.height);
 export function arrange(doc, ids, lens = {}) {
   const cur = scenes(doc), all = ids.map(i => cur.find(l => l.id === i)).filter(Boolean), len = l => lens[l.id] ?? Math.max(.3, (cur[cur.indexOf(l) + 1]?.start ?? Math.min(doc.duration, l.start + l.dur)) - l.start), t0 = cur[0]?.start || 0, ops = []; let t = t0;
-  all.forEach((l, i) => { const n = all[i + 1], L = len(l), over = n && covers(doc, n), mine = covers(doc, l), set = { start: +t.toFixed(3), dur: +(L + (over ? .65 : n && !mine ? .12 : 0)).toFixed(3) }; if (over) set.exit = null; else if (n && !l.exit) set.exit = mine ? { preset: 'fade', dur: .3 } : { preset: 'up', dur: .45, ease: 'in' }; ops.push({ op: 'update', id: l.id, set }, { op: 'move', id: l.id, to: 'front' }); t += L; });
+  all.forEach((l, i) => { const n = all[i + 1], L = len(l); if (l.shot) { ops.push({ op: 'update', id: l.id, set: { start: +t.toFixed(3), dur: +L.toFixed(3) } }, { op: 'move', id: l.id, to: 'front' }); t += L; return; } const over = n && covers(doc, n), mine = covers(doc, l), set = { start: +t.toFixed(3), dur: +(L + (over ? .65 : n && !mine ? .12 : 0)).toFixed(3) }; if (over) set.exit = null; else if (n && !l.exit) set.exit = mine ? { preset: 'fade', dur: .3 } : { preset: 'up', dur: .45, ease: 'in' }; ops.push({ op: 'update', id: l.id, set }, { op: 'move', id: l.id, to: 'front' }); t += L; });
   const d = +t.toFixed(3); ops.push({ op: 'doc', set: { duration: d, ...(doc.steps ? { steps: null } : {}) } }); for (const l of doc.layers) if (!l.parent && !all.includes(l)) { if (Math.abs(l.start + l.dur - doc.duration) < .1) ops.push({ op: 'update', id: l.id, set: { dur: Math.max(.1, +(d - l.start).toFixed(3)) } }); if (l.depth === 0) ops.push({ op: 'move', id: l.id, to: 'front' }); } return ops;
 }
 export function cloneScene(doc, id) { // copie juste après l'originale

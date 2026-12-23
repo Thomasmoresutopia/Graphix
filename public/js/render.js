@@ -1,6 +1,9 @@
 // Rendu d'une image du projet à l'instant t. Même code pour l'aperçu, le PNG, la vidéo et le SVG.
 import { evalLayer, ease, clamp, lerp, rgba, mix, rng, fmtNumber, getLayer } from './core.js';
 import { drawChart } from './charts.js';
+import { drawCharacter, fullLook, whereAt, SIZE } from './people.js';
+import { PROPS, HELD, drawProp } from './props.js';
+import { drawDecor, lightFor } from './sets.js';
 
 const R = Math.PI / 180;
 export const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
@@ -307,6 +310,7 @@ export function renderFrame(g, doc, t, env = {}) {
   const boxes = env.boxes || (env.boxes = {});
   const cam = doc.camera ? evalLayer({ x: W / 2, y: H / 2, zoom: 1, ...doc.camera }, t) : null;
 
+  const decorOf = l => (kids.get(l.parent || '') || []).find(q => q.type === 'decor');
   const local = (l, lt, ex, fx) => { // matrice du calque + effets
     const o = evalLayer(l, lt); let x = o.x, y = o.y, rot = o.rotation || 0;
     if (l.along?.points?.length > 1) {
@@ -318,8 +322,8 @@ export function renderFrame(g, doc, t, env = {}) {
     return [o, compose(x, y, rot, sx, sy, o.skewX)];
   };
 
-  const layer = (g, l, pt0, pdur, extra, asMatte) => {
-    if ((l.hidden && !asMatte) || l.type === 'audio') return;
+  const layer = (g, l, pt0, pdur, extra, asMatte, pcam) => {
+    if ((l.hidden && !asMatte) || l.type === 'audio' || (l.sub && doc.subtitles === false)) return;
     const lt = pt0 - (l.start || 0), dur = l.dur ?? pdur; if (lt < -1e-6 || lt > dur + 1e-6 || (lt >= dur - 1e-6 && (l.start || 0) + dur < pdur - 1e-3)) return;
     const seed = hash(l.id), ex = { d: 110 * k, far: H * .9, k }, uE = l.type === 'text' || l.type === 'counter' ? perUnit(l.enter) : null, uX = l.type === 'text' || l.type === 'counter' ? perUnit(l.exit) : null, isG = l.type === 'group', ch = isG ? (kids.get(l.id) || []).filter(c => !mattes.has(c.id)) : [];
     const whole = { enter: uE || (isG && l.enter?.by === 'child') ? null : l.enter && { ...l.enter, by: null }, exit: uX || (isG && l.exit?.by === 'child') ? null : l.exit && { ...l.exit, by: null } };
@@ -328,10 +332,13 @@ export function renderFrame(g, doc, t, env = {}) {
     let op = clamp(o.opacity); for (const f of fx) if (f?.op != null) op *= clamp(f.op);
     g.save();
     if (cam && !l.parent && !asMatte) { const dp = l.depth ?? 1, z = Math.max(.01, 1 + (cam.zoom - 1) * dp); g.tf(mul(compose(W / 2, H / 2, -(cam.rotation || 0) * dp, z, z), [1, 0, 0, 1, -(W / 2 + (cam.x - W / 2) * dp), -(H / 2 + (cam.y - H / 2) * dp)])); }
+    if (pcam && !asMatte && l.depth !== 0) { const dp = l.depth ?? 1, far = dp < .1 ? dp : 1, z = Math.max(.01, 1 + (pcam.zoom - 1) * far); g.tf(mul(compose(0, 0, -(pcam.rotation || 0) * far, z, z), [1, 0, 0, 1, -pcam.x * dp, -pcam.y * far])); } // caméra du plan
     g.tf(M); const m0 = env.unit ? mul(env.unit, g.m) : g.m; let w = o.w || 0, h = o.h || 0, bx = -w / 2, by = -h / 2;
     if (l.type === 'text' || l.type === 'counter') { const L = layoutText(o, l.type === 'counter' ? fmtNumber(o.to, o) : o.text); w = L.W; h = L.H; bx = -w / 2; by = -h / 2; }
     if (l.type === 'line') { const xs = o.points.map(p => p[0]), ys = o.points.map(p => p[1]); bx = Math.min(...xs); by = Math.min(...ys); w = Math.max(...xs) - bx; h = Math.max(...ys) - by; }
-    if (isG) { // le cadre d'un groupe est celui de ses enfants
+    if (l.type === 'character') { const [ax, ay] = whereAt(l, lt); h = o.h; w = h * (l.look?.legs === 4 ? .9 : .42); bx = ax - w / 2; by = ay - h; }
+    if (l.type === 'prop') { const p = PROPS[l.prop] || PROPS.ball; h = o.h; w = h * p[2] / p[1]; bx = -w / 2; by = -h; }
+    if (l.shot) { bx = -W / 2; by = -H / 2; w = W; h = H; } else if (isG) { // le cadre d'un groupe est celui de ses enfants
       const im = inv(m0); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const probe = { ...env, boxes: {} };
       for (const c of ch) { const [co, cm] = local(c, clamp(lt - (c.start || 0), 0, c.dur ?? dur), ex, []); let cw = co.w || 0, chh = co.h || 0; if (c.type === 'text' || c.type === 'counter') { const L = layoutText(co, c.type === 'counter' ? fmtNumber(co.to, co) : co.text); cw = L.W; chh = L.H; } if (c.type === 'group') { cw = chh = 200; } if (c.type === 'line') { cw = 2 * Math.max(...co.points.map(p => Math.abs(p[0]))); chh = 2 * Math.max(...co.points.map(p => Math.abs(p[1]))); } for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const q = pt(cm, a * cw / 2, b * chh / 2); x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); } }
       if (x1 < x0) x0 = y0 = -50, x1 = y1 = 50; bx = x0; by = y0; w = x1 - x0; h = y1 - y0;
@@ -361,13 +368,19 @@ export function renderFrame(g, doc, t, env = {}) {
         case 'video': { const v = env.video?.(l, Math.max(0, (o.trimIn || 0) + lt * (o.speed || 1))); g.save(); drawMedia(g, o, v, v?.videoWidth || v?.width, v?.videoHeight || v?.height); g.restore(); break; }
         case 'pattern': drawPattern(g, o, lt + (env.hold || 0), doc); break;
         case 'chart': drawChart(g, o, l, lt, doc, env); break;
+        case 'decor': drawDecor(g, o, lt + (env.hold || 0)); break;
+        case 'prop': { const p = PROPS[l.prop]; if (!p) break; const k = o.h / p[1]; g.save(); g.tf([l.flip ? -k : k, 0, 0, k, 0, 0]); const d = decorOf(l); drawProp(g, l.prop, { ...o, light: d && lightFor(d.set, d.time, d.weather), night: l.night ?? d?.time === 'night' }, lt + (env.hold || 0)); g.restore(); break; }
+        case 'character': {
+          const c = l.cast && doc.cast?.find(q => q.id === l.cast), look = fullLook({ ...c?.look, ...l.look }, l.cast || l.id), d = decorOf(l), light = d && lightFor(d.set, d.time, d.weather), v = l.cast && (kids.get(l.parent || '') || []).find(q => q.type === 'audio' && q.who === l.cast && !q.hidden && pt0 > (q.start || 0) - .12 && pt0 < (q.start || 0) + q.dur + .12), z = 1000 / 170 / SIZE(look);
+          drawCharacter(g, { ...l, h: o.h, id: l.cast || l.id }, lt + (env.hold || 0), { look, light, say: v && { text: v.text, dur: v.dur, env: v.env, t: pt0 - (v.start || 0) }, prop: n => { const q = PROPS[n]; if (!q) return; const s = z * (HELD[n] || 1); g.save(); g.tf([s, 0, 0, s, 0, q[1] < 30 ? q[1] * s * .5 : 12]); drawProp(g, n, { light }, lt); g.restore(); } }); break;
+        }
         case 'group': {
-          const vis = ch; vis.forEach((c, i) => { const bc = l.enter?.by === 'child' || l.exit?.by === 'child' ? phase({ enter: l.enter?.by === 'child' ? l.enter : null, exit: l.exit?.by === 'child' ? l.exit : null }, lt, dur, i, vis.length, ex) : null; layer(g, c, lt, dur, bc); });
+          const cm = l.camera ? evalLayer({ x: 0, y: 0, zoom: 1, ...l.camera }, lt) : null, vis = ch; vis.forEach((c, i) => { const bc = l.enter?.by === 'child' || l.exit?.by === 'child' ? phase({ enter: l.enter?.by === 'child' ? l.enter : null, exit: l.exit?.by === 'child' ? l.exit : null }, lt, dur, i, vis.length, ex) : null; layer(g, c, lt, dur, bc, false, cm); });
         }
       }
     };
     const shadows = [l.shadow && { y: 12, ...l.shadow }, l.glow && { x: 0, y: 0, blur: l.glow.blur ?? 40, color: l.glow.color || '#fff' }].filter(Boolean), filter = cssFilter(l.filter), ml = l.matte && getLayer(doc, l.matte);
-    const multi = ['group', 'chart', 'line', 'icon', 'path', 'pattern'].includes(l.type) || (o.fill && o.stroke) || o.box;
+    const multi = ['group', 'chart', 'line', 'icon', 'path', 'pattern', 'character', 'decor', 'prop'].includes(l.type) || (o.fill && o.stroke) || o.box;
     if (shadows.length || filter || blur > .05 || ml || (o.blend && o.blend !== 'normal') || (op < 1 && multi)) {
       const base = g.m, im = inv(M);
       g.group({ alpha: op, blend: o.blend, blur, filter, shadows, matteInvert: l.matteInvert, matte: ml ? mg => { mg.m = mul(base, im); layer(mg, ml, pt0, pdur, null, true); } : null }, body);

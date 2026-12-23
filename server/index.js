@@ -11,6 +11,8 @@ import { newDoc, applyOp, brandOps, scenes } from '../public/js/core.js';
 import { expand, ripple, logoPlate } from '../public/js/scenes.js';
 import { handleRpc } from './mcp.js';
 import { Agents, which } from './agents.js';
+import { Voices } from './voix.js';
+import { sound } from './sons.js';
 import { TEMPLATES } from './templates.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), PUB = path.join(ROOT, 'public');
@@ -36,7 +38,7 @@ class App {
     if (!this.settings.agent) { this.settings.agent = ['claude', 'codex', 'opencode', 'hermes'].find(k => which(k)) || 'local'; }
     this.agents.local.detect(this.settings).then(r => { if (!this.settings.agentChosen && r.choice && !this.agents.list().find(a => a.key === this.settings.agent)?.found) this.settings.agent = 'local'; this.emit('agents', { agents: this.agents.list(), settings: this.settings }); if (this.clients.size) this.agents.local.warm(); }).catch(() => { });
     if (!(this.settings.project && fs.existsSync(this.file(this.settings.project))) ) { const p = this.listProjects()[0]; if (p) this.settings.project = p.id; else { this.settings.project = null; } }
-    this.settings.project ? this.load(this.settings.project) : this.create(TEMPLATES[0].make());
+    this.settings.project ? this.load(this.settings.project) : this.create(TEMPLATES[0].make()); this.voices = new Voices(this);
   }
   file(id) { return path.join(this.dir, path.basename(String(id)), 'projet.json'); }
   emit(type, data) { const s = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of this.clients) c.res.write(s); }
@@ -46,7 +48,7 @@ class App {
   create(doc) { this.id = new Date().toISOString().slice(0, 10) + '-' + crypto.randomBytes(3).toString('hex'); this.doc = newDoc(doc); this.undo = []; this.redo = []; this.view = { selection: [], time: 0 }; fs.mkdirSync(path.join(this.dir, this.id, 'medias'), { recursive: true }); this.save(true); this.saveSettings({ project: this.id }); }
   save(now) { clearTimeout(this.timer); const id = this.id, w = () => { this.timer = null; writeFile(this.file(id), JSON.stringify(this.doc)); }; now ? w() : this.timer = setTimeout(w, 400); }
   flush() { if (this.timer) this.save(true); }
-  sync(why) { this.rev++; this.emit('doc', { doc: this.doc, id: this.id, rev: this.rev, why, ...this.hist() }); }
+  sync(why) { this.rev++; this.emit('doc', { doc: this.doc, id: this.id, rev: this.rev, why, ...this.hist() }); this.voices?.film(); }
   hist() { return { undo: this.undo.at(-1)?.label ?? null, redo: this.redo.at(-1)?.label ?? null }; }
   listProjects() { return fs.readdirSync(this.dir).filter(d => fs.existsSync(this.file(d))).map(d => { const j = readJson(this.file(d), {}); return { id: d, name: j.name, width: j.width, height: j.height, duration: j.duration, layers: j.layers?.length, modified: fs.statSync(this.file(d)).mtimeMs, current: d === this.id }; }).sort((a, b) => b.modified - a.modified); }
   openProject(id) { this.flush(); this.load(id); this.sync('open'); }
@@ -73,8 +75,14 @@ class App {
     if (!(merge && last?.merge === merge && !this.redo.length && (merge.startsWith('turn') || now - last.at < 1500))) { this.undo.push({ snap: JSON.stringify(this.doc), label, merge, at: now }); if (this.undo.length > 150) this.undo.shift(); } else last.at = now;
     this.redo = []; const done = [];
     for (const op of ops) { const p = op.layer || op.set; if (p && typeof p.icon === 'string' && !this.icons[p.icon]) { const alt = this.searchIcons(p.icon.replace(/-\d+$/, '').replace(/-/g, ' '), 1)[0]; warnings.push(`icon "${p.icon}" does not exist${alt ? `, used "${alt}"` : ''}`); if (alt) p.icon = alt; } }
-    for (const op of ops) try { for (const o of op.op === 'scene' || op.op === 'theme' ? expand(this.doc, op, this.brand) : op.op === 'remove' && op.ripple ? ripple(this.doc, op.id) : [op]) { applyOp(this.doc, o, warnings); done.push(o); } } catch (e) { warnings.push(`${op?.op} : ${e.message}`); }
-    this.rev++; this.emit('ops', { ops: done, origin, rev: this.rev, ...this.hist() }); this.save(); return warnings;
+    for (const op of ops) try { for (const o of ['scene', 'theme', 'shot', 'cast', 'music', 'voiced'].includes(op.op) ? expand(this.doc, op, this.brand) : op.op === 'remove' && op.ripple ? ripple(this.doc, op.id) : [op]) { applyOp(this.doc, o, warnings); done.push(o); } if (op.notes?.length) warnings.push(...op.notes); } catch (e) { warnings.push(`${op?.op} : ${e.message}`); }
+    const made = this.sounds(); if (made.length) this.emit('ops', { ops: made, rev: ++this.rev, ...this.hist() }); this.rev++; this.emit('ops', { ops: done, origin, rev: this.rev, ...this.hist() }); this.save(); this.voices?.film(); return warnings;
+  }
+  // Une retouche faite par l'application elle-même, comme poser une voix : elle ne compte pas dans l'historique
+  quiet(ops) { const { undo, redo } = this; this.undo = []; try { return this.apply(ops); } finally { this.undo = undo; this.redo = redo; this.emit('ops', { ops: [], rev: ++this.rev, ...this.hist() }); } }
+  putAsset(a, data) { const dir = path.join(this.dir, this.id, 'medias'); fs.mkdirSync(dir, { recursive: true }); writeFile(path.join(dir, a.file), data); this.doc.assets[a.id] = a; this.emit('ops', { ops: [{ op: 'asset', asset: a }], rev: ++this.rev, ...this.hist() }); this.save(); }
+  sounds() { // musiques, ambiances et bruitages sont fabriqués quand un calque les demande
+    const out = []; for (const l of this.doc.layers) if (l.type === 'audio' && /^son-/.test(l.asset || '') && !this.doc.assets[l.asset]) { const id = l.asset, keep = path.join(this.home, 'sons', id + '.wav'), dir = path.join(this.dir, this.id, 'medias'); if (!fs.existsSync(keep)) { const b = sound(id); if (!b) { delete l.asset; continue; } fs.mkdirSync(path.dirname(keep), { recursive: true }); writeFile(keep, b); } fs.mkdirSync(dir, { recursive: true }); fs.copyFileSync(keep, path.join(dir, id + '.wav')); const a = { id, name: l.name || id, kind: 'audio', file: id + '.wav' }; this.doc.assets[id] = a; out.push({ op: 'asset', asset: a }); } return out;
   }
   history(dir) { const from = this[dir], to = dir === 'undo' ? this.redo : this.undo, h = from.pop(); if (!h) return false; to.push({ snap: JSON.stringify(this.doc), label: h.label, at: 0 }); const assets = this.doc.assets; this.doc = JSON.parse(h.snap); this.doc.assets = { ...assets, ...this.doc.assets }; this.save(); this.sync('history'); return h.label || true; }
   // --- médias
@@ -99,7 +107,7 @@ class App {
   }
   external(name) { const was = this.ext.get(name); this.ext.set(name, Date.now()); if (!was || Date.now() - was > 60000) this.emit('external', { names: this.externals() }); }
   externals() { return [...this.ext].filter(([, t]) => Date.now() - t < 10 * 60000).map(([n]) => n); }
-  state() { const { customCommand, ...s } = this.settings; return { doc: this.doc, id: this.id, rev: this.rev, ...this.hist(), settings: { ...s, customCommand }, agents: this.agents.list(), busy: this.agents.busy, templates: TEMPLATES.map(({ id, name, desc, fluid }) => ({ id, name, desc, fluid })), brand: this.brand, goal: this.goal, externals: this.externals(), url: this.url, home: HOME, version: this.version, platform: process.platform }; }
+  state() { const { customCommand, ...s } = this.settings; return { doc: this.doc, id: this.id, rev: this.rev, ...this.hist(), settings: { ...s, customCommand }, agents: this.agents.list(), busy: this.agents.busy, templates: TEMPLATES.map(({ id, name, desc, fluid }) => ({ id, name, desc, fluid })), brand: this.brand, goal: this.goal, externals: this.externals(), voices: this.voices.status(), url: this.url, home: HOME, version: this.version, platform: process.platform }; }
 }
 
 function openWindow(url) {
@@ -167,6 +175,7 @@ const server = http.createServer(async (req, res) => {
       case '/api/projects': app.agents.reset(); if (b.action === 'open') app.openProject(b.id); else if (b.action === 'delete') app.removeProject(b.id); else app.newProject({ template: b.template, name: b.name, width: b.width, height: b.height, background: b.background, palette: b.palette }); return json({ id: app.id });
       case '/api/charte': app.saveBrand(b.brand); app.emit('brand', { brand: app.brand }); if (b.apply) app.applyBrand(); return json({ brand: app.brand });
       case '/api/answer': app.asks.get(b.rid)?.(b); return json({});
+      case '/api/voix': if (b.action === 'install') app.voices.install(); if (b.action === 'cancel') app.voices.cancel(); if (b.action === 'film') app.voices.film(); return json(app.voices.status());
       case '/api/pull': app.agents.local.pull(String(b.model || '')).catch(() => { }); return json({});
       case '/api/reveal': reveal(app.exports); return json({});
     }

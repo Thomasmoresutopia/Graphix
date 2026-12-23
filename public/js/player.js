@@ -36,11 +36,15 @@ document.fonts.addEventListener('loadingdone', () => { clearText(); redraw(); })
 // ---------- son ----------
 let ac, nodes = [], t0 = 0, p0 = 0;
 export async function buffer(a) { const k = S.id + a.id; if (!buffers.has(k)) { ac ||= new AudioContext(); buffers.set(k, fetch(mediaUrl(a)).then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b)).catch(() => null)); } return buffers.get(k); }
+const talk = doc => { const m = []; for (const l of doc.layers) if (l.type === 'audio' && l.who && l.asset) { const a = absStart(l); m.push([a, a + (l.dur || 0)]); } m.sort((a, b) => a[0] - b[0]); const o = []; for (const q of m) { const l = o.at(-1); if (l && q[0] - l[1] < .9) l[1] = Math.max(l[1], q[1]); else o.push([...q]); } return o; };
 const audible = () => S.doc.layers.filter(l => l.type === 'audio' && l.asset && !l.hidden && S.doc.assets[l.asset]);
 export function schedule(ctx, dest, l, buf, from) { // from : instant du projet qui correspond à ctx.currentTime
   const st = absStart(l), en = Math.min(st + (l.dur ?? S.doc.duration), S.doc.duration); if (en <= from) return null; const now = ctx.currentTime, off = Math.max(0, from - st), at = now + Math.max(0, st - from), len = en - Math.max(st, from), g = ctx.createGain(), s = ctx.createBufferSource(), v = l.volume ?? 1, T = x => Math.max(now, now + x - from);
   s.buffer = buf; s.playbackRate.value = l.speed || 1; g.gain.setValueAtTime(l.fadeIn && off < l.fadeIn ? v * off / l.fadeIn : v, at); if (l.fadeIn && off < l.fadeIn) g.gain.linearRampToValueAtTime(v, T(st + l.fadeIn)); if (l.fadeOut) { g.gain.setValueAtTime(v, Math.max(at, T(en - l.fadeOut))); g.gain.linearRampToValueAtTime(0, T(en)); }
-  s.connect(g).connect(dest); s.start(at, (l.trimIn || 0) + off * (l.speed || 1)); s.stop(at + len); return s;
+  if (l.repeat) s.loop = true; let out = g; if (/^son-musique/.test(l.asset)) { // la musique s'efface sous les voix
+    out = ctx.createGain(); g.connect(out); out.gain.setValueAtTime(1, now); for (const [a, b] of talk(S.doc)) { if (b + .5 < from || a > en) continue; out.gain.setValueAtTime(a - .3 < from ? .45 : 1, T(a - .3)); out.gain.linearRampToValueAtTime(.45, Math.max(T(a), T(a - .3) + .01)); out.gain.setValueAtTime(.45, Math.max(T(b), T(a) + .02)); out.gain.linearRampToValueAtTime(1, Math.max(T(b + .5), T(a) + .03)); }
+  }
+  s.connect(g); out.connect(dest); s.start(at, (l.trimIn || 0) + off * (l.speed || 1)); s.stop(at + len); return s;
 }
 export async function mixdown(rate = 48000) {
   const ls = [...audible(), ...S.doc.layers.filter(l => l.type === 'video' && l.asset && !l.hidden && !l.muted && l.volume !== 0)]; if (!ls.length) return null;

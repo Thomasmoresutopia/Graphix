@@ -1,9 +1,38 @@
 // Modèles de départ. Les chiffres et les noms y sont fictifs et signalés comme tels.
-import { applyOp, newDoc } from '../public/js/core.js';
+import { applyOp, newDoc, theme, contrast } from '../public/js/core.js';
+import { expand, THEMES } from '../public/js/scenes.js';
 const build = (doc, layers) => { const d = newDoc(doc); for (const l of layers) applyOp(d, { op: 'add', layer: l }); return d; };
 const T = (id, text, o) => ({ id, type: 'text', text, ...o });
 
+// Modèles faits de scènes : ils prennent la charte de l'entreprise et le format demandé
+const deck = (name, look, specs) => (brand, o = {}) => { const d = newDoc({ name, width: o.width || 1920, height: o.height || 1080 }); for (const s of [{ op: 'theme', name: look }, ...specs.map(s => ({ op: 'scene', ...s }))]) for (const op of expand(d, s, brand)) applyOp(d, op); return d; };
+// Un seul grand dessin que la caméra parcourt, étape par étape
+function path(brand) {
+  const Q = theme(brand, THEMES.prune), c = [0, 1, 2, 3].map(i => Q.c[i]), P = [[470, 1560], [1640, 640], [2820, 1560], [4000, 640]], at = [3.6, 7, 10.4, 13.8], end = 17.6, wide = { x: 2600, y: 860, zoom: .37 }, S = [['ear', 'Écouter', 'Vingt entretiens avec des clients et des équipes'], ['pencil-ruler', 'Dessiner', 'Trois pistes, une maquette à essayer'], ['hammer', 'Construire', 'Une version simple, livrée en huit semaines'], ['rocket', 'Déployer', 'Un site pilote, puis tous les autres']];
+  const d = build({ name: 'Parcours', duration: end + 2.4, background: Q.bg, palette: Q.c }, [
+    { id: 'route', name: 'Route', type: 'line', points: P, curve: true, stroke: Q.soft, strokeWidth: 10, dash: [2, 40], x: 0, y: 0, opacity: .8, start: .2, enter: { preset: 'fade', dur: .8 } },
+    { id: 'avancee', name: 'Avancée', type: 'line', points: P, curve: true, stroke: c[0], strokeWidth: 26, x: 0, y: 0, keys: { trimEnd: [{ t: at[0], v: 0, ease: 'inOut' }, ...at.slice(1).map((t, i) => [{ t: t - .3, v: i / 3, ease: 'inOut' }, { t: t + 1.1, v: (i + 1) / 3, ease: 'inOut' }]).flat()] } },
+    T('titre', 'Notre projet en *quatre étapes*', { name: 'Titre', accent: true, accentFill: [c[1], c[0], c[2]].find(q => contrast(q, Q.bg) > 2.6) || c[1], fill: Q.ink, font: Q.title, weight: Q.weight || 700, size: 330, tracking: Q.tracking, align: 'left', w: 4500, x: 2490, y: -120, start: .15, enter: { preset: 'mask', by: 'line', dur: 1 } }),
+    ...S.flatMap(([icon, t, x], i) => { const [px, py] = P[i], on = Q.on(c[i]); return [
+      { id: `rond${i + 1}`, name: `Rond ${i + 1}`, type: 'ellipse', w: 460, h: 460, x: px, y: py, fill: c[i], start: .5 + i * .14, enter: { preset: 'pop', dur: .9 } },
+      { id: `icone${i + 1}`, name: `Icône ${i + 1}`, type: 'icon', icon, w: 210, h: 210, x: px, y: py, stroke: on, strokeWidth: 1.6, start: .8 + i * .14, enter: { preset: 'draw', dur: 1 } },
+      T(`etape${i + 1}`, t, { fill: Q.ink, font: Q.title, weight: Q.weight || 700, size: 170, tracking: Q.tracking, align: 'left', w: 900, x: px + 760, y: py - (py > 1000 ? -60 : 60), start: .7 + i * .14, enter: { preset: 'up', dur: .7 } }),
+      T(`detail${i + 1}`, x, { fill: Q.soft, font: Q.text, weight: 500, size: 66, lineHeight: 1.25, align: 'left', w: 860, x: px + 740, y: py + (py > 1000 ? 230 : 120), start: at[i] + .9, dur: end - at[i] - 1.1, enter: { preset: 'up', dur: .7, distance: 40 }, exit: { preset: 'fade', dur: .4 } })]; }),
+  ]);
+  const K = { x: [], y: [], zoom: [] }, go = (t, v, ease = 'inOut') => { for (const k in K) K[k].push({ t: +t.toFixed(2), v: v[k], ease }); }, spot = i => ({ x: P[i][0] + 470, y: P[i][1] + 40, zoom: 1 }); go(0, wide); go(at[0] - .4, wide); at.forEach((t, i) => { go(t + 1, spot(i)); go(i < 3 ? at[i + 1] - .4 : end - .4, spot(i)); }); go(end + 1.2, wide);
+  applyOp(d, { op: 'doc', set: { camera: { keys: K }, steps: [{ t: at[0] - .4, name: 'Vue d’ensemble' }, ...S.map(([, name], i) => ({ t: (at[i + 1] || end) - .5, name })), { t: end + 2.4, name: 'Fin' }] } }); return d;
+}
+
 export const TEMPLATES = [
+  { id: 'presentation', name: 'Présentation', desc: 'Sept scènes à remplir, animées et calées sur vos clics', branded: true, fluid: true, make: deck('Présentation', 'corail', [
+    { layout: 'title', title: 'Le titre de votre *présentation*', text: 'Votre nom, la date', note: 'Remerciez la salle, puis annoncez la durée.' }, { layout: 'statement', title: 'Une idée forte, dite en *une seule phrase*', tone: 'accent' },
+    { layout: 'number', value: '48 %', title: 'Un chiffre qui parle', text: 'Chiffre d’exemple. Dites d’où vient le vôtre.' }, { layout: 'list', title: 'Trois points à retenir', items: [{ title: 'Le premier', text: 'Une ligne suffit pour l’expliquer' }, { title: 'Le deuxième', text: 'Commencez par ce qui change pour la salle' }, { title: 'Le troisième', text: 'Finissez par ce que vous attendez d’elle' }] },
+    { layout: 'compare', title: 'Ce qui change', items: [{ title: 'Avant', items: ['Trois outils à ouvrir', 'Une semaine d’attente'] }, { title: 'Après', items: ['Un seul endroit', 'Une réponse dans la journée'] }] }, { layout: 'steps', title: 'La suite', items: [{ title: 'Janvier', text: 'Choix de la solution' }, { title: 'Mars', text: 'Essai avec une équipe' }, { title: 'Juin', text: 'Ouverture à tous' }] }, { layout: 'end', title: 'Merci. Vos *questions* ?', text: 'prenom.nom@exemple.fr' }]) },
+  { id: 'resultats', name: 'Résultats du trimestre', desc: 'Chiffres clés, graphiques et priorités', branded: true, fluid: true, make: deck('Résultats du trimestre', 'ardoise', [
+    { layout: 'title', title: 'Résultats du *quatrième trimestre*', text: 'Tous les chiffres sont des exemples à remplacer' }, { layout: 'numbers', title: 'Le trimestre en bref', items: [{ value: '31 M€', label: 'de chiffre d’affaires' }, { value: '+18 %', label: 'sur un an' }, { value: '120', label: 'nouveaux clients' }] },
+    { layout: 'chart', chart: 'column', title: 'Le dernier trimestre porte l’année', data: [{ label: 'T1', value: 19 }, { label: 'T2', value: 22 }, { label: 'T3', value: 24 }, { label: 'T4', value: 31 }], suffix: ' M€', text: 'Chiffre d’affaires par trimestre, données d’exemple' }, { layout: 'chart', chart: 'bar', title: 'Les services dépassent les produits', data: [{ label: 'Services', value: 46 }, { label: 'Produits', value: 38 }, { label: 'Licences', value: 16 }], suffix: ' %', text: 'Part du chiffre d’affaires, données d’exemple' },
+    { layout: 'list', title: 'Nos priorités', items: ['Raccourcir les délais de livraison', 'Ouvrir le marché espagnol', 'Former les équipes aux nouveaux outils'] }, { layout: 'end', title: 'Place à vos *questions*', text: 'Prochain rendez-vous en avril' }]) },
+  { id: 'parcours', name: 'Parcours', desc: 'Un grand dessin que la caméra visite, étape par étape', branded: true, make: path },
   { id: 'bienvenue', name: 'Bienvenue', desc: 'Une démo animée à modifier', make: () => build({ name: 'Bienvenue', width: 1920, height: 1080, duration: 7, background: '#17324d', palette: ['#ffd23f', '#f6f3ec', '#ff6b4a', '#5fb3f0'] }, [
     { id: 'soleil', name: 'Soleil', type: 'ellipse', w: 640, h: 640, x: 1420, y: 560, fill: '#ffd23f', enter: { preset: 'pop', dur: 1, ease: 'outExpo' }, loop: { preset: 'float', amount: 10 } },
     { id: 'rayons', name: 'Rayons', type: 'star', w: 880, h: 880, sides: 24, inner: .86, x: 1420, y: 560, stroke: '#ffd23f', strokeWidth: 5, fill: 'transparent', start: .25, enter: { preset: 'draw', dur: 1.6 }, loop: { preset: 'spin', amount: 8 } },

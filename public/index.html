@@ -9,44 +9,31 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header id="top">
-  <button class="brand" id="btn-projects" title="Projets"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 27c0-9 4-12 9-12s7-3 7-6.5S20.5 3 17.5 3 13 5 13 7.5s2 4 4 4 3-1.2 3-2.8"/><path class="leaf" d="M7 21c-3 0-5-2-5-5 3 0 5 2 5 5z"/></svg><span>Projets</span></button>
-  <input id="doc-name" aria-label="Nom du projet" spellcheck="false">
-  <div class="grp"><button class="ic" id="btn-undo" title="Annuler (Ctrl+Z)" data-i="undo-2"></button><button class="ic" id="btn-redo" title="Rétablir (Ctrl+Maj+Z)" data-i="redo-2"></button></div>
-  <select id="doc-format" aria-label="Format"></select>
-  <span class="sp"></span>
-  <span id="externals"></span>
-  <button class="ic" id="btn-help" title="Aide et raccourcis (?)" data-i="circle-question-mark"></button>
-  <button class="ic" id="btn-settings" title="Réglages" data-i="settings"></button>
-  <button class="pri" id="btn-export">Exporter</button>
-</header>
-<aside id="left">
-  <nav class="tabs" role="tablist"><button data-tab="add" class="on">Ajouter</button><button data-tab="media">Médias</button><button data-tab="chat">Discussion</button></nav>
-  <div id="tab-add" class="tab"></div><div id="tab-media" class="tab" hidden></div><div id="tab-chat" class="tab" hidden></div>
-</aside>
 <main id="center">
-  <div id="stage" tabindex="-1"><canvas id="view"></canvas><canvas id="over"></canvas><div id="zoombox"><button class="ic" id="z-out" data-i="minus" title="Dézoomer"></button><button id="z-fit" title="Ajuster à la fenêtre">100 %</button><button class="ic" id="z-in" data-i="plus" title="Zoomer"></button></div></div>
-  <div id="voicebar">
-    <div id="reply" hidden></div>
-    <canvas id="vine" aria-hidden="true"></canvas>
-    <div class="row">
-      <button id="mic" title="Écoute continue (ou maintenez V pour parler)" aria-pressed="false" data-i="mic"></button>
-      <textarea id="prompt" rows="1" placeholder="Dites ou écrivez ce que vous voulez voir" aria-label="Demande"></textarea>
-      <button id="agent-pick" title="Choisir l'agent IA"></button>
-      <button id="send" title="Envoyer (Entrée)" data-i="arrow-up"></button>
-    </div>
-  </div>
+  <div id="stage" tabindex="-1"><canvas id="view"></canvas><canvas id="over"></canvas></div>
+  <aside id="panel" hidden>
+    <header><b></b><button class="ic" title="Fermer (Échap)" data-i="x"></button></header>
+    <div class="pane" data-pane="props" id="right"></div><div class="pane" data-pane="add"><div id="tab-add"></div><div id="tab-media"></div></div><div class="pane" data-pane="chat" id="tab-chat"></div>
+  </aside>
 </main>
-<aside id="right"></aside>
-<section id="timeline">
-  <div id="tl-grip" title="Glissez pour agrandir"></div>
-  <div id="transport"><button class="ic" id="t-start" data-i="skip-back" title="Début"></button><button class="ic" id="t-play" data-i="play" title="Lecture (Espace)"></button><output id="t-time">0,00 s</output><span class="sp"></span><label class="mini">Durée <input id="t-dur" type="number" step=".5" min=".5"> s</label><input id="t-zoom" type="range" min="0" max="1" step=".01" value="0" aria-label="Zoom de la timeline"></div>
-  <div id="tl-scroll"><div id="tl-head"><div class="corner">Calques</div><canvas id="ruler"></canvas></div><div id="tl-rows"></div><div id="playhead"></div></div>
+<div id="voicebar">
+  <button id="mic" title="Écoute continue (ou maintenez V pour parler)" aria-pressed="false" data-i="mic"></button>
+  <div id="say">
+    <textarea id="prompt" rows="1" aria-label="Demande à l’agent" aria-controls="suggest" autocomplete="off" spellcheck="false"></textarea>
+    <canvas id="vine" aria-hidden="true"></canvas>
+    <div id="reply" role="status"></div>
+  </div>
+  <button id="send" hidden></button>
+  <div id="suggest" role="listbox" hidden></div>
+</div>
+<section id="timeline" aria-label="Timeline">
+  <div id="tl-grip"></div>
+  <div id="tl-scroll"><div id="tl-head"><div class="corner"><button class="ic" id="t-play" data-i="play" title="Lecture (Espace)"></button><output id="t-time">0,0</output><span>/</span><input id="t-dur" type="number" step=".5" min=".5" title="Durée du projet, en secondes" aria-label="Durée en secondes"><span>s</span></div><div id="rule"><canvas id="ruler"></canvas><div id="steps"></div></div></div><div id="tl-rows"></div><div id="playhead"></div></div>
 </section>
 <div id="toasts" role="status"></div>
 <div id="menu" hidden></div>
 <dialog id="dlg"></dialog>
-<input type="file" id="file" hidden multiple accept="image/*,video/*,audio/*,.ttf,.otf,.woff,.woff2">
+<input type="file" id="file" hidden multiple accept="image/*,video/*,audio/*,.ttf,.otf,.woff,.woff2,.pptx,.potx">
 <script type="importmap">{"imports":{"mediabunny":"/vendor/mediabunny.min.mjs"}}</script>
 <script type="module" src="/js/app.js"></script>
 </body>

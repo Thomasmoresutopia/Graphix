@@ -26,9 +26,9 @@ export async function prepare(t) {
   if (t != null) for (const l of S.doc.layers) if (l.type === 'video' && l.asset) { const lt = t - absStart(l); if (lt < -.001 || lt > (l.dur ?? 1e9)) continue; const v = videoEl(l); if (!v) continue; ps.push((async () => { await v.ready; if (!v.paused) v.pause(); const T = Math.min((v.duration || 1e9) - .02, (l.trimIn || 0) + lt * (l.speed || 1)); if (Math.abs(v.currentTime - T) > .001) await new Promise(r => { const k = setTimeout(r, 3000); v.onseeked = () => { clearTimeout(k); v.onseeked = redraw; r(); }; v.currentTime = T; }); })()); }
   await Promise.all(ps);
 }
-export async function fontsReady() {
+export async function fontsReady(doc = S.doc) {
   for (const a of Object.values(S.doc.assets)) if (a.kind === 'font' && !loadedFonts.has(S.id + a.id)) { loadedFonts.add(S.id + a.id); try { document.fonts.add(await new FontFace(a.family, `url(${mediaUrl(a)})`).load()); clearText(); } catch { toast(`La police ${a.name} n’a pas pu être lue.`); } }
-  const need = new Set(); for (const l of S.doc.layers) if (l.font) { need.add(`${l.italic ? 'italic ' : ''}${l.weight || 500} 40px "${l.font}"`); if (l.type === 'chart') need.add(`700 40px "${l.font}"`); }
+  const need = new Set(); for (const l of doc.layers) if (l.font) { need.add(`${l.italic ? 'italic ' : ''}${l.weight || 500} 40px "${l.font}"`); if (l.type === 'chart') need.add(`700 40px "${l.font}"`); }
   const before = document.fonts.size; await Promise.all([...need].map(f => Promise.all([document.fonts.load(f), document.fonts.load(f, 'ŒœĂ')]).catch(() => { }))); return before;
 }
 document.fonts.addEventListener('loadingdone', () => { clearText(); redraw(); });

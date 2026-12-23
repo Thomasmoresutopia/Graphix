@@ -109,7 +109,7 @@ export const DEFAULTS = {
 };
 const ANIMATABLE_COLOR = ['fill', 'stroke', 'accentFill', 'ink'];
 export const ANIMATABLE = ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity', 'skewX', 'blur', 'w', 'h', 'radius', 'size', 'tracking', 'strokeWidth', 'trimStart', 'trimEnd', 'trimOffset', 'progress', 'inner', 'volume', 'lineHeight', 'value', 'amount', 'gap', 'zoom', ...ANIMATABLE_COLOR];
-const COMMON = ['id', 'type', 'name', 'start', 'dur', 'parent', 'hidden', 'locked', 'depth', 'matte', 'matteInvert', 'shadow', 'glow', 'enter', 'exit', 'loop', 'keys', 'along', 'fill', 'stroke', 'strokeWidth', 'strokeOver', 'cap', 'dash', 'trimStart', 'trimEnd', 'trimOffset', 'progress', 'filter', 'asset', 'motionBlur', ...Object.keys(BASE)];
+const COMMON = ['id', 'type', 'name', 'start', 'dur', 'parent', 'hidden', 'locked', 'depth', 'matte', 'matteInvert', 'shadow', 'glow', 'enter', 'exit', 'loop', 'keys', 'along', 'fill', 'stroke', 'strokeWidth', 'strokeOver', 'cap', 'dash', 'trimStart', 'trimEnd', 'trimOffset', 'progress', 'filter', 'asset', 'motionBlur', 'note', ...Object.keys(BASE)];
 const EXTRA = { text: ['accent', 'accentFill', 'upper', 'box'], counter: ['value', 'box', 'suffixSize'], chart: ['max', 'min', 'data', 'colors', 'highlight', 'columns', 'icon', 'thickness', 'total', 'center'], path: ['fillRule'], pattern: ['colors'], video: ['muted'], image: ['zoom', 'panX', 'panY'] };
 const NUM = new Set([...ANIMATABLE.filter(k => !ANIMATABLE_COLOR.includes(k)), 'start', 'dur', 'from', 'to', 'decimals', 'countDur', 'weight', 'trimIn', 'speed', 'fadeIn', 'fadeOut', 'depth', 'sides', 'growDur', 'growStagger', 'seed']);
 
@@ -196,11 +196,14 @@ export function applyOp(doc, op, warnings) {
   switch (op.op) {
     case 'doc': {
       const s = op.set || {};
-      for (const k of ['name', 'background', 'palette', 'camera', 'guides']) if (k in s) s[k] === null ? delete doc[k] : doc[k] = s[k];
+      for (const k of ['name', 'background', 'palette', 'camera', 'guides', 'theme']) if (k in s) s[k] === null ? delete doc[k] : doc[k] = s[k];
+      const od = doc.duration;
       const num = (k, a, b) => { if (k in s) { const n = +s[k]; if (isFinite(n)) doc[k] = clamp(n, a, b); } };
       const ow = doc.width, oh = doc.height;
       num('width', 16, 7680); num('height', 16, 7680); num('fps', 1, 120); num('duration', .1, 3600);
       doc.width = Math.round(doc.width / 2) * 2; doc.height = Math.round(doc.height / 2) * 2;
+      if ('steps' in s) { const l = cleanSteps(s.steps, doc.duration, warnings); l.length ? doc.steps = l : delete doc.steps; }
+      else if (doc.steps && od !== doc.duration) doc.steps = cleanSteps(doc.steps.map(q => Math.abs(q.t - od) < .05 ? { ...q, t: doc.duration } : q), doc.duration);
       if (doc.camera?.keys) doc.camera.keys = cleanKeys(doc.camera.keys, warnings);
       if (op.refit && (ow !== doc.width || oh !== doc.height)) refit(doc, ow, oh);
       return;
@@ -246,6 +249,64 @@ export function applyOp(doc, op, warnings) {
     case 'replace': { for (const k of Object.keys(doc)) delete doc[k]; Object.assign(doc, structuredClone(op.doc)); return; }
     default: warnings?.push(`opération inconnue : ${op.op}`);
   }
+}
+
+// ---------- étapes de présentation ----------
+// Une étape est un instant où la présentation s'arrête en attendant un clic. Sans étape posée à la main, chaque scène en est une.
+function cleanSteps(list, max, warnings) {
+  if (list == null) return []; if (!Array.isArray(list)) { warnings?.push('steps doit être une liste [{t,note}]'); return []; } const out = [];
+  for (const q of list.map(q => typeof q === 'object' && q ? q : { t: q }).filter(q => isFinite(q.t) && q.t !== null).map(q => ({ t: +clamp(+q.t, 0, max).toFixed(3), ...(q.name ? { name: String(q.name).slice(0, 120) } : {}), ...(q.note ? { note: String(q.note).slice(0, 8000) } : {}) })).sort((a, b) => a.t - b.t)) {
+    const p = out.at(-1); if (p && q.t - p.t < .05) out[out.length - 1] = { ...p, ...q }; else out.push(q);
+  }
+  return out;
+}
+export const isBlank = doc => !doc.layers.some(l => !(l.depth === 0 && l.locked)); // rien d'autre que le logo de la charte
+export const scenes = doc => doc.layers.filter(l => l.type === 'group' && !l.parent && !l.hidden && l.dur < doc.duration * .95).sort((a, b) => a.start - b.start);
+export function steps(doc) {
+  if (doc.steps?.length) { const g = scenes(doc); return doc.steps.map(q => { const l = !q.note && g.findLast(l => l.start <= q.t); return { ...(l?.note && l.start + l.dur >= q.t ? { note: l.note } : {}), ...q, t: Math.min(q.t, doc.duration) }; }); }
+  const g = scenes(doc); if (g.length < 2) return [{ t: doc.duration, auto: true }]; const out = [];
+  g.forEach((l, i) => { const n = g[i + 1], x = l.exit?.preset && l.exit.preset !== 'none' ? (l.exit.dur ?? .6) + (l.exit.delay || 0) : 0, t = Math.min(l.start + l.dur - x, n ? n.start : 1e9, doc.duration) - (x || n ? .02 : 0); if (t > (out.at(-1)?.t ?? 0) + .1) out.push({ t: +t.toFixed(3), name: l.name || '', ...(l.note ? { note: l.note } : {}), id: l.id, auto: true }); });
+  if (out.length && doc.duration - out.at(-1).t < .1) out.at(-1).t = doc.duration; return out.length ? out : [{ t: doc.duration, auto: true }];
+}
+
+// ---------- charte de l'entreprise ----------
+const toHex = c => '#' + rgba(c).slice(0, 3).map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
+export const hexMix = (a, b, p) => toHex(mix(a, b, p));
+export const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+export const readable = (c, ...on) => on.sort((a, b) => contrast(c, b) - contrast(c, a))[0]; // la plus lisible des couleurs proposées sur c
+// Le thème d'un modèle, repris de la charte si elle existe
+export function theme(brand, d) {
+  if (!brand?.colors?.length) return { ...d, soft: d.soft || hexMix(d.ink, d.bg, .38), on: c => readable(c, d.ink, d.bg, '#ffffff', '#111111') };
+  const bg = brand.background || '#ffffff', ink = contrast(brand.ink || '#191919', bg) > 4 ? brand.ink || '#191919' : readable(bg, '#ffffff', '#151515'), cs = brand.colors, c = [0, 1, 2, 3].map(i => cs[i % cs.length]);
+  return { bg, ink, c, title: brand.titleFont || d.title, text: brand.textFont || d.text, weight: brand.titleFont ? 700 : d.weight, tracking: brand.titleFont ? -.015 : d.tracking, soft: hexMix(ink, bg, .38), on: q => readable(q, ink, bg, '#ffffff', '#111111') };
+}
+// Repeint un projet existant : le fond, les textes, puis les teintes vives dans l'ordre de la palette.
+export function brandOps(doc, brand) {
+  const T = theme(brand, { bg: '#ffffff', ink: '#191919', c: doc.palette || PALETTE }), solid = c => typeof c === 'string' && rgba(c)[3] > 0, chroma = c => { const [r, g, b] = rgba(c); return (Math.max(r, g, b) - Math.min(r, g, b)) / 255; }, bg0 = solid(doc.background) ? toHex(doc.background) : '#ffffff', map = new Map([[bg0, T.bg]]), vivid = [], P = ['fill', 'stroke', 'accentFill', 'ink', 'muted'];
+  const see = c => { if (typeof c !== 'string' || !solid(c)) return; const h = toHex(c); if (map.has(h)) return; if (chroma(h) > .18 && contrast(h, bg0) < 12) { if (!vivid.includes(h)) vivid.push(h); } else { const p = clamp((contrast(h, bg0) - 1) / (contrast(readable(bg0, '#ffffff', '#000000'), bg0) * .72 - 1)); map.set(h, hexMix(T.bg, T.ink, p < .08 ? 0 : p)); } };
+  const walk = (v, fn) => typeof v === 'string' ? fn(v) : v?.stops ? { ...v, stops: v.stops.map(([a, c]) => [a, fn(c)]) } : v;
+  for (const l of doc.layers) { for (const k of P) walk(l[k], c => (see(c), c)); l.colors?.forEach(see); if (l.box) walk(l.box.fill, c => (see(c), c)); for (const k of P) l.keys?.[k]?.forEach(q => see(q.v)); }
+  const order = (doc.palette || []).filter(solid).map(toHex); vivid.sort((a, b) => (order.indexOf(a) + 99) % 99 - (order.indexOf(b) + 99) % 99); vivid.forEach((h, i) => map.set(h, brand.colors[i % brand.colors.length]));
+  const to = c => { if (typeof c !== 'string' || !solid(c)) return c; const a = rgba(c)[3], n = map.get(toHex(c)) || c; return a < 1 ? toHex(n) + Math.round(a * 255).toString(16).padStart(2, '0') : n; }, ops = [{ op: 'doc', set: { ...(solid(doc.background) ? { background: T.bg } : {}), palette: [...brand.colors] } }];
+  const big = Math.max(0, ...doc.layers.filter(l => l.type === 'text').map(l => l.size * (l.scale ?? 1)));
+  for (const l of doc.layers) {
+    const set = {}; for (const k of P) if (l[k] != null) { const v = walk(l[k], to); if (v !== l[k]) set[k] = v; } if (l.colors) set.colors = l.colors.map(to); if (l.box?.fill) set.box = { fill: walk(l.box.fill, to) };
+    if (l.keys) for (const k of P) if (l.keys[k]) (set.keys ||= {})[k] = l.keys[k].map(q => ({ ...q, v: to(q.v) }));
+    if (l.font) { const t = l.type === 'counter' || (l.type === 'text' && l.size * (l.scale ?? 1) > big * .55), f = t ? brand.titleFont : brand.textFont || brand.titleFont; if (f && f !== l.font) set.font = f; }
+    if (l.type === 'text' && l.box?.fill && typeof set.box?.fill === 'string') { const f = set.fill || l.fill; if (solid(f) && contrast(f, set.box.fill) < 3) set.fill = readable(set.box.fill, T.ink, T.bg, '#ffffff', '#111111'); }
+    else if (l.type === 'text' && !l.parent && solid(doc.background)) { const f = set.fill || l.fill; if (solid(f) && contrast(f, T.bg) < 2.2) set.fill = T.ink; }
+    if (Object.keys(set).length) ops.push({ op: 'update', id: l.id, set });
+  }
+  return ops;
+}
+
+// Dit en quelques mots ce que font des opérations, pour la ligne de l'agent
+export function describe(doc, ops = []) {
+  const n = k => ops.filter(o => o?.op === k), add = n('add'), up = n('update'), rm = n('remove'), nm = o => { const l = o.layer || getLayer(doc, o.id); return l && TYPES[l.type] ? `« ${label(l).replace(/\*/g, '').slice(0, 28)} »` : 'un élément'; }, out = [];
+  if (add.length) { const g = add.filter(o => o.layer?.type === 'group').length; out.push(g > 1 ? `construit ${g} scènes` : add.length === 1 ? `ajoute ${nm(add[0])}` : `place ${add.length} éléments`); }
+  if (up.length) { const ids = new Set(up.map(o => o.id)); out.push(ids.size === 1 ? `ajuste ${nm(up[0])}` : `ajuste ${ids.size} éléments`); }
+  if (rm.length) out.push(rm.length === 1 ? 'retire un élément' : `retire ${rm.length} éléments`);
+  if (!out.length && n('doc').length) { const s = Object.assign({}, ...n('doc').map(o => o.set)); out.push(s.steps ? 'règle les étapes' : s.background !== undefined ? 'change le fond' : s.width ? 'change le format' : s.camera ? 'règle la caméra' : 'règle le projet'); } if (!out.length && n('move').length) out.push('change l’ordre des calques'); return out.slice(0, 2).join(' et ');
 }
 
 // Changement de format : on garde la composition centrée et on la met à l'échelle.

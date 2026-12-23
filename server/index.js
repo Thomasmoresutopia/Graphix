@@ -7,7 +7,8 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { newDoc, applyOp } from '../public/js/core.js';
+import { newDoc, applyOp, brandOps, scenes } from '../public/js/core.js';
+import { expand, ripple, logoPlate } from '../public/js/scenes.js';
 import { handleRpc } from './mcp.js';
 import { Agents, which } from './agents.js';
 import { TEMPLATES } from './templates.js';
@@ -15,7 +16,7 @@ import { TEMPLATES } from './templates.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), PUB = path.join(ROOT, 'public');
 const argv = process.argv.slice(2), opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : argv[i + 1]; };
 const PORT = +opt('port', process.env.VOLUBILE_PORT || 4747), HOME = path.resolve(opt('dossier', process.env.VOLUBILE_HOME || path.join(os.homedir(), 'Volubile')));
-const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', txt: 'text/plain; charset=utf-8', zip: 'application/zip' };
+const MIME = { pdf: 'application/pdf', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf', txt: 'text/plain; charset=utf-8', zip: 'application/zip' };
 const KIND = { image: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'], video: ['mp4', 'webm', 'mov'], audio: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'], font: ['ttf', 'otf', 'woff', 'woff2'] };
 const ext = f => path.extname(f).slice(1).toLowerCase(), safe = s => String(s).normalize('NFC').replace(/[^\p{L}\p{N} ._()-]+/gu, '-').replace(/^\.+/, '').trim().slice(0, 100) || 'fichier';
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
@@ -26,8 +27,9 @@ class App {
     this.version = readJson(path.join(ROOT, 'package.json'), {}).version; this.home = HOME; this.url = `http://127.0.0.1:${PORT}`;
     this.dir = path.join(HOME, 'projets'); this.exports = path.join(HOME, 'exports'); fs.mkdirSync(this.dir, { recursive: true }); fs.mkdirSync(this.exports, { recursive: true });
     this.clients = new Set(); this.asks = new Map(); this.view = { selection: [], time: 0 }; this.ext = new Map(); this.rev = 0;
-    this.icons = readJson(path.join(PUB, 'vendor/icons.json'), {}); this.settings = readJson(path.join(HOME, 'reglages.json'), {}); this.agents = new Agents(this);
-    if (!this.settings.agent) this.settings.agent = ['claude', 'codex', 'opencode', 'hermes'].find(k => which(k)) || 'claude';
+    this.brandDir = path.join(HOME, 'charte'); this.brand = readJson(path.join(this.brandDir, 'charte.json'), null); this.goal = { state: 'idle' }; this.icons = readJson(path.join(PUB, 'vendor/icons.json'), {}); this.settings = readJson(path.join(HOME, 'reglages.json'), {}); this.agents = new Agents(this);
+    if (!this.settings.agent) { this.settings.agent = ['claude', 'codex', 'opencode', 'hermes'].find(k => which(k)) || 'local'; }
+    this.agents.local.detect(this.settings).then(r => { if (!this.settings.agentChosen && r.choice && !this.agents.list().find(a => a.key === this.settings.agent)?.found) this.settings.agent = 'local'; this.emit('agents', { agents: this.agents.list(), settings: this.settings }); if (this.clients.size) this.agents.local.warm(); }).catch(() => { });
     if (!(this.settings.project && fs.existsSync(this.file(this.settings.project))) ) { const p = this.listProjects()[0]; if (p) this.settings.project = p.id; else { this.settings.project = null; } }
     this.settings.project ? this.load(this.settings.project) : this.create(TEMPLATES[0].make());
   }
@@ -43,18 +45,30 @@ class App {
   hist() { return { undo: this.undo.at(-1)?.label ?? null, redo: this.redo.at(-1)?.label ?? null }; }
   listProjects() { return fs.readdirSync(this.dir).filter(d => fs.existsSync(this.file(d))).map(d => { const j = readJson(this.file(d), {}); return { id: d, name: j.name, width: j.width, height: j.height, duration: j.duration, layers: j.layers?.length, modified: fs.statSync(this.file(d)).mtimeMs, current: d === this.id }; }).sort((a, b) => b.modified - a.modified); }
   openProject(id) { this.flush(); this.load(id); this.sync('open'); }
-  newProject(o = {}) { this.flush(); const t = TEMPLATES.find(t => t.id === o.template); this.create({ ...(t ? t.make() : {}), ...Object.fromEntries(Object.entries(o).filter(([k, v]) => v != null && k !== 'template')) }); this.sync('open'); }
+  newProject({ raw, ...o } = {}) { this.flush(); const b = !raw && this.brand?.colors?.length ? this.brand : null, t = TEMPLATES.find(t => t.id === o.template); this.create({ ...(t ? t.make(b, o) : b ? { background: b.background || '#ffffff', palette: b.colors } : {}), ...Object.fromEntries(Object.entries(o).filter(([k, v]) => v != null && k !== 'template')) }); if (b) { if (t && !t.branded && t.id !== 'bienvenue') this.applyBrand(true); else if (t?.branded) { for (const o of [...this.brandAssets(), ...this.logoOps()]) applyOp(this.doc, o); for (const o of this.logoPlates()) applyOp(this.doc, o); this.save(true); } else { for (const o of [...this.brandAssets(), ...(t?.id === 'bienvenue' ? [] : this.logoOps())]) applyOp(this.doc, o); this.save(true); } } this.sync('open'); }
   removeProject(id) { // on déplace dans une corbeille plutôt que d'effacer
     id = path.basename(String(id)); if (!fs.existsSync(this.file(id))) return; const bin = path.join(HOME, 'corbeille'); fs.mkdirSync(bin, { recursive: true }); this.flush(); fs.renameSync(path.join(this.dir, id), path.join(bin, id + '-' + Date.now()));
     if (id === this.id) { const p = this.listProjects()[0]; p ? this.load(p.id) : this.create({}); this.sync('open'); }
   }
+  // --- charte de l'entreprise : elle vaut pour tous les projets
+  saveBrand(b) { if (!b) { this.brand = null; try { fs.renameSync(path.join(this.brandDir, 'charte.json'), path.join(this.brandDir, `charte-${Date.now()}.json`)); } catch { } return; } const pick = {}, col = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c); for (const k of ['name', 'titleFont', 'textFont', 'rules']) if (b[k]) pick[k] = String(b[k]).slice(0, 4000); for (const k of ['background', 'ink']) if (col(b[k])) pick[k] = b[k]; pick.colors = (b.colors || []).filter(col).slice(0, 8); if (b.logo?.file) pick.logo = { file: path.basename(b.logo.file), width: +b.logo.width || 400, height: +b.logo.height || 200 }; pick.fonts = (b.fonts || []).slice(0, 12).map(f => ({ family: safe(f.family), file: path.basename(f.file) })); pick.showLogo = b.showLogo !== false; this.brand = pick; fs.mkdirSync(this.brandDir, { recursive: true }); writeFile(path.join(this.brandDir, 'charte.json'), JSON.stringify(pick, null, 2)); }
+  async brandFile(name, stream) { const e = ext(name); if (![...KIND.image, ...KIND.font].includes(e)) throw new Error('Choisissez une image ou une police.'); fs.mkdirSync(this.brandDir, { recursive: true }); const f = `${crypto.randomBytes(3).toString('hex')}-${safe(path.basename(name, path.extname(name))).slice(0, 40)}.${e}`; await new Promise((ok, ko) => { const w = fs.createWriteStream(path.join(this.brandDir, f)); stream.on('error', ko); w.on('error', ko).on('finish', ok); stream.pipe(w); }); return { file: f, family: safe(path.basename(name, path.extname(name))).replace(/[-_]+/g, ' ') }; }
+  brandAssets() { // copie le logo et les polices dans le projet, pour qu'il reste complet s'il est déplacé
+    const b = this.brand, ops = [], put = (id, file, a) => { const src = path.join(this.brandDir, file), e = ext(file); if (!fs.existsSync(src)) return; const dst = `${id}-${file.slice(0, 6)}.${e}`, dir = path.join(this.dir, this.id, 'medias'); fs.mkdirSync(dir, { recursive: true }); fs.copyFileSync(src, path.join(dir, dst)); ops.push({ op: 'asset', asset: { id, file: dst, ...a } }); };
+    if (b?.logo) put('logo', b.logo.file, { kind: 'image', name: 'Logo', width: b.logo.width, height: b.logo.height }); (b?.fonts || []).forEach((f, i) => put('police' + i, f.file, { kind: 'font', name: f.family, family: f.family })); return ops;
+  }
+  logoOps() { const b = this.brand, d = this.doc, ops = d.layers.some(l => l.id === 'logo-charte') ? [{ op: 'remove', id: 'logo-charte' }] : []; if (!b?.logo || !b.showLogo || !d.background || d.background === 'transparent') return ops; const k = Math.min(d.width, d.height) / 1080, h = Math.min(58 * k, 240 * k * b.logo.height / b.logo.width), w = h * b.logo.width / b.logo.height, m = 54 * k; return [...ops, { op: 'add', layer: { id: 'logo-charte', type: 'image', name: 'Logo', asset: 'logo', fit: 'contain', w: Math.round(w), h: Math.round(h), x: Math.round(d.width > d.height * 1.15 ? d.width - m - w / 2 : Math.min(d.width, d.height) * .075 + w / 2), y: Math.round(m + h / 2), depth: 0, start: 0, dur: d.duration, locked: true } }]; }
+  logoPlates() { const d = this.doc, ops = []; for (const s of scenes(d)) { const kids = d.layers.filter(l => l.parent === s.id), p = logoPlate(d, s.id, kids, d.background); if (kids.some(k => k.id === s.id + '-logo')) ops.push({ op: 'remove', id: s.id + '-logo' }); if (p) ops.push({ op: 'add', layer: p }); } return ops; }
+  applyBrand(silent) { if (!this.brand?.colors?.length) throw new Error('La charte n’a pas encore de couleur.'); const a = this.brandAssets(), run = ops => { for (const o of ops) applyOp(this.doc, o); }; if (silent) { run(a); run(brandOps(this.doc, this.brand)); run(this.logoOps()); run(this.logoPlates()); this.save(true); } else { const key = 'turn-charte' + Date.now(); this.apply(a, { label: 'Charte', merge: key }); this.apply(brandOps(this.doc, this.brand), { label: 'Charte', merge: key }); this.apply(this.logoOps(), { label: 'Charte', merge: key }); this.apply(this.logoPlates(), { label: 'Charte', merge: key }); } }
+  // --- ce que l'agent est en train de faire
+  setGoal(p) { this.goal = { ...this.goal, ...p }; this.emit('goal', this.goal); clearTimeout(this.goalT); if (this.goal.state === 'busy' && !this.agents.busy) this.goalT = setTimeout(() => this.setGoal({ state: 'done', action: '' }), 45000); }
   // --- modifications
   apply(ops, { label = '', merge = null, origin = '' } = {}) {
     const warnings = [], last = this.undo.at(-1), now = Date.now();
     if (!(merge && last?.merge === merge && !this.redo.length && (merge.startsWith('turn') || now - last.at < 1500))) { this.undo.push({ snap: JSON.stringify(this.doc), label, merge, at: now }); if (this.undo.length > 150) this.undo.shift(); } else last.at = now;
     this.redo = []; const done = [];
     for (const op of ops) { const p = op.layer || op.set; if (p && typeof p.icon === 'string' && !this.icons[p.icon]) { const alt = this.searchIcons(p.icon.replace(/-\d+$/, '').replace(/-/g, ' '), 1)[0]; warnings.push(`icon "${p.icon}" does not exist${alt ? `, used "${alt}"` : ''}`); if (alt) p.icon = alt; } }
-    for (const op of ops) try { applyOp(this.doc, op, warnings); done.push(op); } catch (e) { warnings.push(`${op?.op} : ${e.message}`); }
+    for (const op of ops) try { for (const o of op.op === 'scene' || op.op === 'theme' ? expand(this.doc, op, this.brand) : op.op === 'remove' && op.ripple ? ripple(this.doc, op.id) : [op]) { applyOp(this.doc, o, warnings); done.push(o); } } catch (e) { warnings.push(`${op?.op} : ${e.message}`); }
     this.rev++; this.emit('ops', { ops: done, origin, rev: this.rev, ...this.hist() }); this.save(); return warnings;
   }
   history(dir) { const from = this[dir], to = dir === 'undo' ? this.redo : this.undo, h = from.pop(); if (!h) return false; to.push({ snap: JSON.stringify(this.doc), label: h.label, at: 0 }); const assets = this.doc.assets; this.doc = JSON.parse(h.snap); this.doc.assets = { ...assets, ...this.doc.assets }; this.save(); this.sync('history'); return h.label || true; }
@@ -80,7 +94,7 @@ class App {
   }
   external(name) { const was = this.ext.get(name); this.ext.set(name, Date.now()); if (!was || Date.now() - was > 60000) this.emit('external', { names: this.externals() }); }
   externals() { return [...this.ext].filter(([, t]) => Date.now() - t < 10 * 60000).map(([n]) => n); }
-  state() { const { customCommand, ...s } = this.settings; return { doc: this.doc, id: this.id, rev: this.rev, ...this.hist(), settings: { ...s, customCommand }, agents: this.agents.list(), busy: this.agents.busy, templates: TEMPLATES.map(({ id, name, desc }) => ({ id, name, desc })), externals: this.externals(), url: this.url, home: HOME, version: this.version, platform: process.platform }; }
+  state() { const { customCommand, ...s } = this.settings; return { doc: this.doc, id: this.id, rev: this.rev, ...this.hist(), settings: { ...s, customCommand }, agents: this.agents.list(), busy: this.agents.busy, templates: TEMPLATES.map(({ id, name, desc, fluid }) => ({ id, name, desc, fluid })), brand: this.brand, goal: this.goal, externals: this.externals(), url: this.url, home: HOME, version: this.version, platform: process.platform }; }
 }
 
 function openWindow(url) {
@@ -122,9 +136,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') {
       if (p === '/api/state') return json(app.state());
       if (p === '/api/projects') return json(app.listProjects());
+      if (p === '/api/local') return json(await app.agents.local.detect(app.settings, true));
+      if (p.startsWith('/charte/')) return sendFile(req, res, path.join(app.brandDir, path.basename(p)), 'no-cache');
       if (p === '/api/icons') return json(app.searchIcons(q.get('q'), 120));
       if (p === '/api/events') {
-        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); const c = { res, seen: Date.now(), id: q.get('id') }; app.clients.add(c); res.write(`event: hello\ndata: ${JSON.stringify({ rev: app.rev, id: app.id })}\n\n`);
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); const c = { res, seen: Date.now(), id: q.get('id') }; app.clients.add(c); app.agents.local.warm(); res.write(`event: hello\ndata: ${JSON.stringify({ rev: app.rev, id: app.id })}\n\n`);
         const k = setInterval(() => res.write(': \n\n'), 20000); req.on('close', () => { clearInterval(k); app.clients.delete(c); }); return;
       }
       if (p.startsWith('/medias/')) { const [, , pid, file] = p.split('/'); return sendFile(req, res, path.join(app.dir, path.basename(pid || 'x'), 'medias', path.basename(file || 'x')), 'max-age=31536000, immutable'); }
@@ -132,6 +148,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method !== 'POST') return res.writeHead(405).end();
     if (p === '/api/assets') return json(await app.addAsset(q.get('name') || 'fichier', req, JSON.parse(q.get('meta') || '{}')));
+    if (p === '/api/charte-fichier') return json(await app.brandFile(q.get('name') || 'logo.png', req));
     if (p === '/api/export') { let f = safe(q.get('name') || 'export'), e = path.extname(f), b = path.basename(f, e), i = 2; if (!MIME[e.slice(1)]) throw new Error('Format inconnu'); while (fs.existsSync(path.join(app.exports, f))) f = `${b} ${i++}${e}`; const full = path.join(app.exports, f); await new Promise((ok, ko) => { const w = fs.createWriteStream(full); req.on('error', ko); w.on('error', ko).on('finish', ok); req.pipe(w); }); return json({ path: full, name: f, size: fs.statSync(full).size }); }
     const b = JSON.parse((await body(req, 60e6)).toString() || '{}');
     const client = [...app.clients].find(c => c.id === b.client); if (client) client.seen = Date.now();
@@ -139,11 +156,13 @@ const server = http.createServer(async (req, res) => {
       case '/api/ops': { const w = app.apply(b.ops, { label: b.label, merge: b.merge, origin: b.client }); return json({ rev: app.rev, warnings: w }); }
       case '/api/history': return json({ label: app.history(b.dir === 'redo' ? 'redo' : 'undo') });
       case '/api/view': app.view = { selection: b.selection || [], time: +(+b.time || 0).toFixed(3) }; return json({});
-      case '/api/prompt': app.view = { selection: b.selection || [], time: +(+b.time || 0).toFixed(3) }; app.agents.prompt(b.text, b.voice); return json({});
+      case '/api/prompt': app.view = { selection: b.selection || [], time: +(+b.time || 0).toFixed(3) }; app.agents.prompt(b.text, b.voice).catch(e => console.error(e)); return json({});
       case '/api/agent': if (b.action === 'stop') app.agents.stop(); if (b.action === 'reset') app.agents.reset(); if (b.action === 'connect') return json(await app.agents.connect(b.key)); return json({});
-      case '/api/settings': { const o = {}; for (const k of ['agent', 'models', 'customCommand', 'speak', 'voiceLang', 'voiceMode', 'theme']) if (k in b) o[k] = b[k]; if ('agent' in o || 'models' in o || 'customCommand' in o) app.agents.stop(); app.saveSettings(o); return json({ settings: app.settings, agents: app.agents.list() }); }
-      case '/api/projects': app.agents.reset(); if (b.action === 'open') app.openProject(b.id); else if (b.action === 'delete') app.removeProject(b.id); else app.newProject({ template: b.template, name: b.name, width: b.width, height: b.height }); return json({ id: app.id });
+      case '/api/settings': { const o = {}; for (const k of ['agent', 'models', 'customCommand', 'speak', 'voiceLang', 'voiceMode', 'theme', 'localUrl', 'localKey']) if (k in b) o[k] = b[k]; if (['agent', 'models', 'customCommand', 'localUrl', 'localKey'].some(k => k in o)) app.agents.stop(); if (o.agent) o.agentChosen = true; app.saveSettings(o); if ('localUrl' in o || 'localKey' in o || o.agent === 'local') { await app.agents.local.detect(app.settings, true); app.agents.local.warm(); } return json({ settings: app.settings, agents: app.agents.list() }); }
+      case '/api/projects': app.agents.reset(); if (b.action === 'open') app.openProject(b.id); else if (b.action === 'delete') app.removeProject(b.id); else app.newProject({ template: b.template, name: b.name, width: b.width, height: b.height, background: b.background, palette: b.palette }); return json({ id: app.id });
+      case '/api/charte': app.saveBrand(b.brand); app.emit('brand', { brand: app.brand }); if (b.apply) app.applyBrand(); return json({ brand: app.brand });
       case '/api/answer': app.asks.get(b.rid)?.(b); return json({});
+      case '/api/pull': app.agents.local.pull(String(b.model || '')).catch(() => { }); return json({});
       case '/api/reveal': reveal(app.exports); return json({});
     }
     res.writeHead(404).end();

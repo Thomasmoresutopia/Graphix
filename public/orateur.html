@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orateur · Volubile</title>
+<link rel="icon" href="/icone.svg">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:#141414;color:#eee;font:500 15px/1.5 Figtree,system-ui,sans-serif;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1.7fr) minmax(260px,1fr);gap:18px 26px;padding:22px 26px 18px}
+canvas{width:100%;display:block;background:#000}
+#now{align-self:start}#side{display:flex;flex-direction:column;gap:12px;min-height:0}
+#next-w{width:62%}#label{color:#a6a6a6;font-size:13px}
+#notes{flex:1;overflow:auto;white-space:pre-wrap;font-size:22px;line-height:1.45;margin:6px 0 0;scrollbar-width:thin}#notes.vide{color:#8a8a8a;font-size:15px}
+#bar{grid-column:1/-1;display:flex;align-items:center;gap:10px}
+#time{font-size:30px;font-variant-numeric:tabular-nums;font-weight:600}#clock{color:#a6a6a6;font-variant-numeric:tabular-nums}
+.sp{flex:1}button{font:inherit;color:inherit;background:#2a2a2a;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}button:hover{background:#383838}button:focus-visible{outline:2px solid #ffd23f}
+#go{background:#ffd23f;color:#2a2000;font-weight:650}#pos{font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<canvas id="now"></canvas>
+<div id="side"><div id="label">Ensuite</div><canvas id="next-w"></canvas><div id="notes"></div></div>
+<div id="bar"><span id="time">0:00</span><button id="reset">Remettre à zéro</button><span id="clock"></span><span class="sp"></span><span id="pos"></span><button id="black">Écran noir</button><button id="prev">Précédent</button><button id="go">Suivant</button></div>
+<script type="module">
+import { Show } from '/js/show.js';
+import { steps } from '/js/core.js';
+const $ = s => document.querySelector(s), net = new BroadcastChannel('volubile-presentation'), cmd = (c, arg) => net.postMessage({ type: 'cmd', cmd: c, arg }), icons = await fetch('/vendor/icons.json').then(r => r.json());
+let now, nxt, list = [], began = Date.now(), last = {};
+async function load(doc, id) {
+  now?.stop(); nxt?.stop(); const url = a => `/medias/${id}/${a.file}`; list = steps(doc); for (const c of [$('#now'), $('#next-w')]) c.style.aspectRatio = `${doc.width}/${doc.height}`;
+  now = new Show({ doc, canvas: $('#now'), url, icons, sound: false }); nxt = new Show({ doc, canvas: $('#next-w'), url, icons, sound: false, maxScale: .5 }); await Promise.all([now.load(), nxt.load()]); now.start(); nxt.start(); apply(last);
+}
+function apply(s) {
+  last = s; if (!now || s.i == null) return; now.i = s.i; now.t = s.t; now.playing = s.playing; now.black = s.black; now.auto = s.auto; now.dirty = true; const more = s.i < list.length - 1; $('#next-w').style.visibility = $('#label').style.visibility = more ? '' : 'hidden'; if (more) nxt.goto(s.i + 1);
+  const n = list[s.i]?.note || ''; $('#notes').textContent = n || 'Pas de note pour cette étape.'; $('#notes').classList.toggle('vide', !n); $('#pos').textContent = `${s.i + 1} / ${list.length}`; $('#black').textContent = s.black ? 'Rallumer' : 'Écran noir';
+}
+net.onmessage = ({ data: d }) => { if (d.type === 'doc') load(d.doc, d.id); if (d.type === 'state') { began = Math.max(began0, d.began); apply(d); } if (d.type === 'end') window.close(); };
+let began0 = 0; net.postMessage({ type: 'hello' });
+$('#go').onclick = () => cmd('next'); $('#prev').onclick = () => cmd('prev'); $('#black').onclick = () => cmd('black'); $('#reset').onclick = () => { began0 = began = Date.now(); tick(); };
+addEventListener('keydown', e => { if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); if (!e.repeat) cmd('next'); } else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); cmd('prev'); } else if (e.key === 'b' || e.key === '.') cmd('black'); else if (e.key === 'Escape') cmd('exit'); });
+const tick = () => { const s = Math.max(0, Math.floor((Date.now() - began) / 1000)); $('#time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('#clock').textContent = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }; setInterval(tick, 500); tick();
+</script>
+</body>
+</html>

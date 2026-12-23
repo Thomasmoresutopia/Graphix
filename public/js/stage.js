@@ -7,8 +7,8 @@ import { pt, inv, mul, layoutText } from './render.js';
 const stage = $('#stage'), view = $('#view'), over = $('#over'), ox = over.getContext('2d'); let Z = 1, X = 0, Y = 0, fit = true, dpr = 1, inGroup = null, guides = [], drag = null, marquee = null, hover = null;
 export function layoutStage() {
   const w = stage.clientWidth, H = stage.clientHeight, d = S.doc; dpr = Math.min(2, devicePixelRatio || 1);
-  if (fit) { Z = Math.max(.02, Math.min((w - 48) / d.width, (H - 44) / d.height)); X = (w - d.width * Z) / 2; Y = (H - d.height * Z) / 2; }
-  view.style.width = d.width * Z + 'px'; view.style.height = d.height * Z + 'px'; view.style.transform = `translate(${X}px,${Y}px)`; over.width = w * dpr; over.height = H * dpr; $('#z-fit').textContent = Math.round(Z * 100) + ' %'; redraw();
+  if (fit) { Z = Math.max(.02, Math.min((w - 72) / d.width, (H - 56) / d.height)); X = (w - d.width * Z) / 2; Y = (H - d.height * Z) / 2; }
+  view.style.width = d.width * Z + 'px'; view.style.height = d.height * Z + 'px'; view.style.transform = `translate(${X}px,${Y}px)`; over.width = w * dpr; over.height = H * dpr; redraw();
 }
 export function zoomTo(z, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) { z = clamp(z, .03, 8); X = cx - (cx - X) * z / Z; Y = cy - (cy - Y) * z / Z; Z = z; fit = false; layoutStage(); }
 export const zoomFit = () => { fit = true; layoutStage(); }; export const getZoom = () => Z;

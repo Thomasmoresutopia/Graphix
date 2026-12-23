@@ -1,6 +1,6 @@
 # Volubile
 
-Un logiciel d'infographie et de motion design qu'on pilote à la voix, au texte, à la souris ou par un agent IA. Il fonctionne sur votre ordinateur, dans une fenêtre Chrome ou Edge.
+Des présentations et des graphiques animés à la place des diapositives, pilotés à la voix, au texte, à la souris ou par un agent IA, y compris une IA locale. Volubile fonctionne sur votre ordinateur, dans une fenêtre Chrome ou Edge.
 
 ![L'éditeur de Volubile](captures/interface.png)
 
@@ -22,16 +22,39 @@ Volubile apparaît ensuite dans le menu des applications, et s'arrête tout seul
 
 Il faut Chrome ou Edge. Sous Windows et Mac, gardez la fenêtre noire ouverte pendant que vous travaillez. Vos projets et vos exports sont dans le dossier `Volubile` de votre dossier personnel, et tout s'enregistre au fur et à mesure.
 
-## Commander
+## L'écran
+
+Trois choses seulement : l'image, la timeline, et une ligne qui montre le but de l'agent et ce qu'il fait. Cette ligne sert aussi à lui parler. Le reste vient quand on le demande :
 
 - **Voix** : cliquez sur le micro jaune pour l'écoute continue, ou maintenez la touche V.
-- **Texte** : écrivez dans la barre du bas (touche `/`).
-- Les ordres simples s'exécutent tout de suite, sans agent : « mets le titre en rouge », « plus grand », « format vertical », « annule ». La liste est dans l'aide (`?`).
-- Le reste part chez l'agent choisi. Il voit la scène, la modifie sous vos yeux et vérifie son rendu. Ctrl+Z annule toute sa réponse d'un coup.
+- **Texte** : cliquez dans la ligne ou appuyez sur `/`. Les actions utiles s'affichent, filtrées par ce que vous écrivez : « présenter », « exporter », « charte », « projets »…
+- **Souris** : clic droit sur l'image ou sur une scène de la timeline.
+- **Clavier** : A ajouter, Entrée régler, E ajouter une étape, F5 présenter, Ctrl+O projets, Ctrl+E exporter, `?` toute la liste.
 
-## Agents IA
+Les ordres simples s'exécutent tout de suite, sans agent : « mets le titre en rouge », « plus grand », « format vertical », « annule ». Le reste part chez l'agent choisi. Il voit la scène, la modifie sous vos yeux et vérifie son rendu. Ctrl+Z annule toute sa réponse d'un coup.
 
-Volubile utilise l'agent installé et connecté sur votre ordinateur, avec votre propre abonnement ou votre clé. Choisissez-le dans Réglages, « Utiliser ici ».
+## Présenter
+
+Une présentation est une suite de scènes. F5 la joue en plein écran : elle s'arrête à la fin de chaque scène, ou aux étapes que vous avez posées (gouttes jaunes de la timeline), et reprend au clic, à l'espace ou aux flèches. Maj+F5 ouvre en plus la fenêtre de l'orateur, avec vos notes, la suite et le chronomètre.
+
+- **Reprendre un PowerPoint** : déposez un fichier `.pptx` dans la fenêtre. Textes, images, formes, tableaux, graphiques, notes et ordre des clics deviennent des scènes modifiables. Les effets propres à PowerPoint (3D, SmartArt sans aperçu, nuages de points) sont signalés s'ils manquent.
+- **Charte de l'entreprise** : couleurs, polices, logo et consignes, saisis une fois ou lus dans un PowerPoint, puis appliqués à chaque nouvelle scène.
+- **Partager** : un fichier HTML autonome qui se présente dans n'importe quel navigateur, sans Volubile ni internet ; un PDF ; ou une vidéo.
+
+## IA locale
+
+Rien à payer, rien ne sort de l'ordinateur, et cela marche sans internet.
+
+1. Installez [Ollama](https://ollama.com/download) et lancez-le.
+2. Dans Volubile, ouvrez « Agent et voix » et cliquez sur « Télécharger » : le modèle conseillé dépend de la mémoire de votre ordinateur (4 Go à télécharger pour le plus petit).
+
+LM Studio, llama.cpp, Jan et vLLM sont aussi reconnus dès qu'ils sont lancés. Une entreprise peut indiquer l'adresse d'un serveur commun, compatible Ollama ou OpenAI : une seule machine sert alors toute l'équipe.
+
+Le modèle ne décide que du contenu. La mise en page, l'animation et le contrôle des chiffres sont faits par Volubile, ce qui permet d'utiliser un petit modèle. Mesuré avec Qwen3.5 4B sur 4 cœurs, sans carte graphique : environ 50 secondes pour une présentation de cinq scènes, la première visible après 20 secondes.
+
+## Autres agents
+
+Volubile utilise l'agent installé et connecté sur votre ordinateur, avec votre propre abonnement ou votre clé. Choisissez-le dans « Agent et voix ».
 
 « Relier au terminal » inscrit Volubile chez l'agent, pour le piloter depuis sa fenêtre habituelle :
 
@@ -47,16 +70,16 @@ Lancés depuis Volubile, Claude n'a accès qu'aux outils de Volubile, Codex est 
 
 ## Ce qu'il sait faire
 
-Textes, compteurs, formes, tracés, 2 200 icônes, images, vidéos, sons, 9 graphiques, 8 fonds animés, groupes, masques, modes de fusion, ombres, flous et dégradés. 20 animations d'entrée et de sortie (par lettre, mot ou ligne), boucles, images clés avec courbes, trajectoires, caméra. Export MP4, WebM (dont fond transparent), GIF, PNG, suite de PNG, SVG et PDF.
+Textes, compteurs, formes, tracés, 2 200 icônes, images, vidéos, sons, 9 graphiques, 8 fonds animés, groupes, masques, modes de fusion, ombres, flous et dégradés. 20 animations d'entrée et de sortie (par lettre, mot ou ligne), boucles, images clés avec courbes, trajectoires, caméra. Onze sortes de scènes prêtes à remplir, six thèmes, tous les formats d'écran. Export HTML autonome, PDF, MP4, WebM (dont fond transparent), GIF, PNG, suite de PNG et SVG.
 
-Pas encore : 3D, effets vidéo avancés, import de projets After Effects ou Illustrator.
+Pas encore : travailler à plusieurs en même temps sur un projet, 3D, effets vidéo avancés, import de projets After Effects ou Illustrator, enregistrement en `.pptx`.
 
 ## Vie privée
 
-Le serveur n'écoute que sur cet ordinateur (127.0.0.1) et refuse les demandes venant d'autres sites. Deux choses en sortent : la voix, que le navigateur transcrit en général en ligne (sauf si vous installez la version hors ligne dans Réglages), et vos demandes à l'agent, avec la description du projet et des aperçus.
+Le serveur n'écoute que sur cet ordinateur (127.0.0.1) et refuse les demandes venant d'autres sites. Deux choses en sortent : la voix, que le navigateur transcrit en général en ligne (sauf si vous installez la version hors ligne dans Réglages), et vos demandes à l'agent, avec la description du projet et des aperçus. Avec une IA locale, vos demandes ne sortent pas.
 
 ## Fichiers
 
-`server/` : serveur local, outils MCP (`mcp.js`), lancement des agents (`agents.js`), mode d'emploi des agents (`guide.js`), modèles (`templates.js`). `public/js/` : `core.js` (document), `render.js` et `charts.js` (rendu), `commands.js` (ordres instantanés), `voice.js`, `export.js`, et l'interface. Aucune dépendance à installer. Tests : `npm test`. `scripts/paquets.sh` refabrique les paquets Windows, Mac et Linux.
+`server/` : serveur local, outils MCP (`mcp.js`), IA locale (`local.js`), lancement des autres agents (`agents.js`), mode d'emploi des agents (`guide.js`), modèles (`templates.js`). `public/js/` : `core.js` (document), `render.js` et `charts.js` (rendu), `scenes.js` (mise en page automatique), `present.js` (lecture), `pptx.js` (import), `commands.js` (ordres instantanés), `voice.js`, `export.js`, et l'interface. Aucune dépendance à installer. Tests : `npm test`. `scripts/paquets.sh` refabrique les paquets Windows, Mac et Linux.
 
 Composants inclus : Mediabunny (MPL 2.0) et son encodeur AAC tiré de FFmpeg (LGPL 2.1), gifenc (MIT), icônes Lucide (ISC), polices sous licence OFL ou Apache 2.0, Node.js (MIT) dans les paquets.

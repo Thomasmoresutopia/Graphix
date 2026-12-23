@@ -323,7 +323,7 @@ export function renderFrame(g, doc, t, env = {}) {
     const lt = pt0 - (l.start || 0), dur = l.dur ?? pdur; if (lt < -1e-6 || lt > dur + 1e-6 || (lt >= dur - 1e-6 && (l.start || 0) + dur < pdur - 1e-3)) return;
     const seed = hash(l.id), ex = { d: 110 * k, far: H * .9, k }, uE = l.type === 'text' || l.type === 'counter' ? perUnit(l.enter) : null, uX = l.type === 'text' || l.type === 'counter' ? perUnit(l.exit) : null, isG = l.type === 'group', ch = isG ? (kids.get(l.id) || []).filter(c => !mattes.has(c.id)) : [];
     const whole = { enter: uE || (isG && l.enter?.by === 'child') ? null : l.enter && { ...l.enter, by: null }, exit: uX || (isG && l.exit?.by === 'child') ? null : l.exit && { ...l.exit, by: null } };
-    const ph = phase(whole, lt, dur, 0, 1, ex), lp = loopFx(l, lt, k, seed), fx = [ph, lp, extra], [o, M] = local(l, lt, ex, fx);
+    const ph = phase(whole, lt, dur, 0, 1, ex), lp = loopFx(l, lt + (env.hold || 0), k, seed), fx = [ph, lp, extra], [o, M] = local(l, lt, ex, fx);
     if (l.camLocal) return;
     let op = clamp(o.opacity); for (const f of fx) if (f?.op != null) op *= clamp(f.op);
     g.save();
@@ -359,7 +359,7 @@ export function renderFrame(g, doc, t, env = {}) {
         }
         case 'image': { const a = env.media?.(l.asset); g.save(); drawMedia(g, o, a, a?.naturalWidth || a?.width, a?.naturalHeight || a?.height); g.restore(); break; }
         case 'video': { const v = env.video?.(l, Math.max(0, (o.trimIn || 0) + lt * (o.speed || 1))); g.save(); drawMedia(g, o, v, v?.videoWidth || v?.width, v?.videoHeight || v?.height); g.restore(); break; }
-        case 'pattern': drawPattern(g, o, lt, doc); break;
+        case 'pattern': drawPattern(g, o, lt + (env.hold || 0), doc); break;
         case 'chart': drawChart(g, o, l, lt, doc, env); break;
         case 'group': {
           const vis = ch; vis.forEach((c, i) => { const bc = l.enter?.by === 'child' || l.exit?.by === 'child' ? phase({ enter: l.enter?.by === 'child' ? l.enter : null, exit: l.exit?.by === 'child' ? l.exit : null }, lt, dur, i, vis.length, ex) : null; layer(g, c, lt, dur, bc); });

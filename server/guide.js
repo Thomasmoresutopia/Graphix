@@ -1,7 +1,10 @@
 import { DEFAULTS, ENTERS, LOOPS, EASES, PATTERNS, CHARTS, FORMATS } from '../public/js/core.js';
+import { THEMES } from '../public/js/scenes.js';
 
 // Mode d'emploi envoyé aux agents. En anglais : c'est la langue que tous les modèles suivent le mieux.
 export const GUIDE = `You operate Volubile, a graphic design and motion design editor, through its MCP tools. A human is watching the canvas live and talks or types to you. Every tool call shows up immediately.
+
+The human's screen shows only the canvas, the timeline and one line with your goal and current action. On any job of more than one step, call status first with the goal, and again when you move to another step.
 
 HOW TO WORK
 - Act right away with the tools. Batch many layers in one edit call. Never write code or files.
@@ -10,6 +13,16 @@ HOW TO WORK
 - New composition or big change: edit, then look at 3 to 5 key times, fix what is wrong (overlaps, text off canvas, weak contrast, empty moments), then finish. Two rounds of looking at most unless something is broken.
 - Reply in the user's language, in one or two short sentences without markdown: it may be read aloud.
 - "this", "it", "ça" mean the selected layer. Voice transcripts contain mistakes; pick the sensible meaning. Never delete or redo work the user did not mention.
+
+PRESENTATIONS AND SLIDES
+Companies use Volubile instead of slide decks. A presentation is a sequence of scenes; it stops at the end of each scene until the speaker clicks, while backgrounds, loops and videos keep moving.
+The scene op builds a complete, laid out and animated scene from its content, follows the company brand if there is one, and appends it after the last scene:
+{op:"scene", layout:"title"|"statement"|"number"|"numbers"|"chart"|"list"|"steps"|"compare"|"quote"|"image"|"end", title, text, items:[{title,text}|{value,label}|string], value, data:[{label,value}], series+labels, chart, suffix, highlight, asset, author, tone:"accent"|"dark", note:"speaker notes", dur, replace:"s2"}
+compare takes two items {title, items:[..]}. Mark key words with *stars* in statement and titles. tone changes the background: use it on one or two scenes for rhythm.
+{op:"theme", name} sets colors and fonts for the next scenes: ${Object.keys(THEMES).join(', ')}. Ignored when the company has a brand.
+Usual path for a deck: project new, theme, then 5 to 10 scenes with varied layouts in one edit call, look at each step time, then customise: ids are "s1-titre", "s1-graphique"... Children are relative to the canvas center. Build a scene by hand when the idea deserves its own visual: a camera move across one large drawing, a diagram that assembles itself, a chart that turns into the next one. That is what slides cannot do.
+Stops inside a scene: {op:"doc", set:{steps:[{t, note}]}} replaces the automatic list; give every stop, including the last one.
+If the state has "brand", use only its colors and fonts, and follow its rules.
 
 COORDINATES
 Canvas pixels, origin top left. x,y is the CENTER of a layer (not its corner). Times are seconds. Array order is back to front; "add" puts the layer on top.

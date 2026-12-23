@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { GUIDE } from './guide.js';
 import { contextFor } from './mcp.js';
+import { Local } from './local.js';
 
 const WIN = process.platform === 'win32', H = os.homedir();
 const EXTRA = [path.join(H, '.local/bin'), path.join(H, '.claude/local'), path.join(H, '.opencode/bin'), path.join(H, '.npm-global/bin'), path.join(H, '.bun/bin'), path.join(H, '.hermes/bin'), ...(WIN ? [path.join(process.env.APPDATA || '', 'npm'), path.join(process.env.LOCALAPPDATA || '', 'Programs/claude')] : ['/opt/homebrew/bin', '/usr/local/bin'])];
@@ -35,6 +36,7 @@ function kill(p) { if (!p || p.exitCode != null) return; try { WIN ? execFile('t
 
 const short = n => String(n || '').replace(/^mcp__volubile__|^mcp_volubile_|^volubile[_.]/, '');
 const ADAPTERS = {
+  local: { name: 'IA locale', install: 'https://ollama.com/download', local: true },
   claude: {
     name: 'Claude', bin: 'claude', install: 'https://code.claude.com/docs', persistent: true,
     env: () => ({ ENABLE_TOOL_SEARCH: 'false' }), // tous les outils tout de suite : un aller-retour de moins
@@ -68,7 +70,7 @@ const ADAPTERS = {
   hermes: {
     name: 'Hermes', bin: 'hermes', install: 'https://hermes-agent.nousresearch.com', prelude: true, needsConnect: true, plain: true,
     args: (s, c, t) => ['chat', '-Q', '--source', 'tool', '-t', 'volubile', ...(c.model ? ['-m', c.model] : []), ...(s ? ['--resume', s] : []), '-q', t],
-    raw(l, r) { const m = l.match(/^\s*session_id:\s*(\S+)/); if (m) r.session(m[1]); else if (/Unknown toolsets:.*volubile/.test(l)) r.fail('Hermes n’est pas encore relié à Volubile : ouvrez Réglages, puis « Relier au terminal » en face de Hermes.'); else if (!/^\s*(Warning:|⚠|↻)/.test(l)) r.text(l.trimEnd() + '\n'); },
+    raw(l, r) { const m = l.match(/^\s*session_id:\s*(\S+)/); if (m) r.session(m[1]); else if (/Unknown toolsets:.*volubile/.test(l)) r.fail('Hermes n’est pas encore relié à Volubile : tapez « agent », puis « Relier au terminal » en face de Hermes.'); else if (!/^\s*(Warning:|⚠|↻)/.test(l)) r.text(l.trimEnd() + '\n'); },
     connect: url => ['config', 'set', 'mcp_servers.volubile.url', url],
   },
   custom: {
@@ -78,27 +80,29 @@ const ADAPTERS = {
 const splitCmd = s => (s.match(/"[^"]*"|'[^']*'|\S+/g) || []).map(x => x.replace(/^(["'])(.*)\1$/, '$2'));
 
 export class Agents {
-  constructor(app) { this.app = app; this.queue = []; this.busy = false; this.turn = 0; this.sessions = {}; this.proc = null; this.files = path.join(app.home, '.agent'); fs.mkdirSync(this.files, { recursive: true }); }
+  constructor(app) { this.app = app; this.queue = []; this.busy = false; this.turn = 0; this.sessions = {}; this.proc = null; this.local = new Local(app); this.files = path.join(app.home, '.agent'); fs.mkdirSync(this.files, { recursive: true }); }
   get current() { const k = this.app.settings.agent; return ADAPTERS[k] && { key: k, ...ADAPTERS[k] }; }
-  list() { return Object.entries(ADAPTERS).map(([k, a]) => ({ key: k, name: a.name, install: a.install, found: k === 'custom' ? !!this.app.settings.customCommand : !!which(a.bin), connectable: !!a.connect })); }
+  list() { return Object.entries(ADAPTERS).map(([k, a]) => ({ key: k, name: a.name, install: a.install, found: a.local ? !!this.local.choice() : k === 'custom' ? !!this.app.settings.customCommand : !!which(a.bin), ...(a.local ? { model: this.local.choice()?.m.id } : {}), connectable: !!a.connect })); }
   conf() {
     const url = `${this.app.url}/mcp?via=app`, mcpFile = path.join(this.files, 'mcp.json'), guideFile = path.join(this.files, 'guide.md');
     fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { volubile: { type: 'http', url } } })); fs.writeFileSync(guideFile, GUIDE);
     return { url, mcpFile, guideFile, model: (this.app.settings.models || {})[this.app.settings.agent] || '' };
   }
   status() { this.app.emit('agent', { state: this.busy ? 'busy' : 'idle', queue: this.queue.length }); }
-  prompt(text, voice) {
+  async prompt(text, voice) {
     text = String(text).trim().slice(0, 20000); if (!text) return;
+    const s = this.app.settings, me = this.list().find(a => a.key === s.agent); if (me && !me.found && s.agent !== 'local' && s.agent !== 'custom') { const r = await this.local.detect(s, true).catch(() => null); if (r?.choice) { s.agent = 'local'; this.app.emit('agents', { agents: this.list(), settings: s }); } } // l'agent choisi manque mais une IA locale tourne
     this.queue.push({ text, voice }); this.status(); if (!this.busy) this.next();
   }
-  stop() { this.queue = []; this.stopped = true; const p = this.proc; this.proc = null; kill(p); if (this.busy) this.finish('arrêté'); this.status(); }
-  reset() { this.stop(); this.sessions = {}; }
+  stop() { this.queue = []; this.stopped = true; const p = this.proc; this.proc = null; kill(p); this.local.stop(); if (this.busy) this.finish('arrêté'); this.status(); }
+  reset() { this.stop(); this.sessions = {}; this.local.reset(); }
   next() {
     const q = this.queue.shift(); if (!q) { this.busy = false; this.status(); return; }
     const a = this.current, app = this.app; this.busy = true; this.stopped = false; this.turn++; this.err = null; this.out = ''; this.status();
-    app.emit('agent', { state: 'start', text: q.text });
+    app.emit('agent', { state: 'start', text: q.text }); app.setGoal({ goal: q.text.slice(0, 200), action: 'réfléchit', who: a?.name || 'Agent', state: 'busy' });
+    if (a?.local) { const id = this.turn, on = f => x => { if (this.turn === id && this.busy) f(x); }; this.local.run(q.text, q.voice, { text: on(t => { this.out += t; app.emit('agent', { state: 'text', text: t }); }), done: on(e => this.finish(e)) }); return; }
     const custom = a?.key === 'custom' ? splitCmd(app.settings.customCommand || '') : null, bin = custom ? which(custom[0]) : a && which(a.bin);
-    if (!bin) return this.finish(a ? `${a.name} n'est pas installé sur cet ordinateur. Choisissez un autre agent dans Réglages.` : 'Aucun agent choisi.');
+    if (!bin) return this.finish(a ? `${a.name} n’est pas installé sur cet ordinateur. Tapez « agent » pour en choisir un autre.` : 'Aucun agent choisi. Tapez « agent » pour en choisir un.');
     const s = this.sessions[a.key], c = this.conf();
     const body = `${a.prelude && !s ? GUIDE + '\n\n' : ''}<state>${JSON.stringify(contextFor(app))}</state>\n\nUser request${q.voice ? ' (spoken, transcribed automatically)' : ''}: ${q.text}`;
     const r = { // ce que les adaptateurs peuvent signaler
@@ -120,7 +124,7 @@ export class Agents {
     p.on('close', code => { if (this.proc !== p) return; if (buf) line(buf); this.proc = null; if (!this.busy) return; if (code && s && !this.out && a.persistent) { delete this.sessions[a.key]; } this.finish(this.err || (code ? er.trim().split('\n').slice(-3).join(' ').slice(0, 400) || `${a.name} s'est arrêté (code ${code})` : null)); });
     if (input != null) p.stdin.write(input); if (!a.persistent) p.stdin.end();
   }
-  finish(error) { if (!this.busy) return; this.app.emit('agent', { state: 'done', error: error || null, text: this.out.trim() }); this.busy = false; this.next(); }
+  finish(error) { if (!this.busy) return; this.app.setGoal({ state: error === 'arrêté' ? 'idle' : error ? 'error' : 'done', action: error && error !== 'arrêté' ? error : this.out.trim().slice(0, 600) }); this.app.emit('agent', { state: 'done', error: error || null, text: this.out.trim() }); this.busy = false; this.next(); }
   connect(key) { // inscrit Volubile dans la configuration de l'agent, pour le piloter depuis son propre terminal
     const a = ADAPTERS[key], bin = a?.connect && which(a.bin); if (!bin) return Promise.resolve({ ok: false, message: `${a?.name || key} est introuvable sur cet ordinateur.` });
     return new Promise(res => { let o = ''; const p = launch(bin, a.connect(`${this.app.url}/mcp`), { cwd: this.app.home }), t = setTimeout(() => kill(p), 40000); p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d); p.stdin.on('error', () => { }); p.stdin.end(); p.on('error', e => { clearTimeout(t); res({ ok: false, message: e.message }); }); p.on('close', c => { clearTimeout(t); const m = o.replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '').trim().slice(-400); res({ ok: c === 0 || /already exists/i.test(m), message: m }); }); });

@@ -1,6 +1,6 @@
 {
   "name": "graphix",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Infographie et motion design pilotés à la voix, au texte ou par un agent IA (MCP).",
   "type": "module",
   "bin": { "graphix": "server/index.js" },

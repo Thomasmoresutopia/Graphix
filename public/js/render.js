@@ -333,7 +333,7 @@ export function renderFrame(g, doc, t, env = {}) {
     g.save();
     if (cam && !l.parent && !asMatte) { const dp = l.depth ?? 1, z = Math.max(.01, 1 + (cam.zoom - 1) * dp); g.tf(mul(compose(W / 2, H / 2, -(cam.rotation || 0) * dp, z, z), [1, 0, 0, 1, -(W / 2 + (cam.x - W / 2) * dp), -(H / 2 + (cam.y - H / 2) * dp)])); }
     if (pcam && !asMatte && l.depth !== 0) { const dp = l.depth ?? 1, far = dp < .1 ? dp : 1, z = Math.max(.01, 1 + (pcam.zoom - 1) * far); g.tf(mul(compose(0, 0, -(pcam.rotation || 0) * far, z, z), [1, 0, 0, 1, -pcam.x * dp, -pcam.y * far])); } // caméra du plan
-    g.tf(M); const m0 = env.unit ? mul(env.unit, g.m) : g.m; let w = o.w || 0, h = o.h || 0, bx = -w / 2, by = -h / 2;
+    const pm = env.unit ? mul(env.unit, g.m) : g.m; g.tf(M); const m0 = env.unit ? mul(env.unit, g.m) : g.m; let w = o.w || 0, h = o.h || 0, bx = -w / 2, by = -h / 2;
     if (l.type === 'text' || l.type === 'counter') { const L = layoutText(o, l.type === 'counter' ? fmtNumber(o.to, o) : o.text); w = L.W; h = L.H; bx = -w / 2; by = -h / 2; }
     if (l.type === 'line') { const xs = o.points.map(p => p[0]), ys = o.points.map(p => p[1]); bx = Math.min(...xs); by = Math.min(...ys); w = Math.max(...xs) - bx; h = Math.max(...ys) - by; }
     if (l.type === 'character') { const [ax, ay] = whereAt(l, lt); h = o.h; w = h * (l.look?.legs === 4 ? .9 : .42); bx = ax - w / 2; by = ay - h; }
@@ -343,7 +343,7 @@ export function renderFrame(g, doc, t, env = {}) {
       for (const c of ch) { const [co, cm] = local(c, clamp(lt - (c.start || 0), 0, c.dur ?? dur), ex, []); let cw = co.w || 0, chh = co.h || 0; if (c.type === 'text' || c.type === 'counter') { const L = layoutText(co, c.type === 'counter' ? fmtNumber(co.to, co) : co.text); cw = L.W; chh = L.H; } if (c.type === 'group') { cw = chh = 200; } if (c.type === 'line') { cw = 2 * Math.max(...co.points.map(p => Math.abs(p[0]))); chh = 2 * Math.max(...co.points.map(p => Math.abs(p[1]))); } for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const q = pt(cm, a * cw / 2, b * chh / 2); x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); } }
       if (x1 < x0) x0 = y0 = -50, x1 = y1 = 50; bx = x0; by = y0; w = x1 - x0; h = y1 - y0;
     }
-    if (!asMatte) boxes[l.id] = { m: m0, x: bx, y: by, w, h, op };
+    if (!asMatte) boxes[l.id] = { m: m0, pm, x: bx, y: by, w, h, op };
     if (op <= .001 || env.editing === l.id) { g.restore(); return; }
     const clips = fx.filter(f => f?.clip).map(f => f.clip), trims = fx.filter(f => f?.trim != null), trim = trims.length ? trims[0].trim : undefined, dyr = fx.find(f => f?.dyr)?.dyr;
     let blur = (o.blur || 0) + fx.reduce((s, f) => s + (f?.blur || 0), 0);

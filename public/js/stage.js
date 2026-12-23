@@ -32,15 +32,15 @@ function overlay() {
   if (marquee) { ox.strokeStyle = css; ox.fillStyle = css; const [a, b] = marquee.map(scr); ox.globalAlpha = .12; ox.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); ox.globalAlpha = 1; ox.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); }
 }
 function path(l) { // trajectoire en pointillés
-  if (l.parent || S.doc.camera) return; const pts = []; if (l.along) pts.push(...l.along.points); else { const ks = [...(l.keys.x || []), ...(l.keys.y || [])].map(k => k.t); const a = Math.min(...ks), b = Math.max(...ks); for (let i = 0; i <= 40; i++) { const o = liveAt(l, a + (b - a) * i / 40); pts.push([o.x, o.y]); } } ox.save(); ox.setLineDash([4, 4]); ox.beginPath(); pts.forEach((p, i) => i ? ox.lineTo(...scr(p)) : ox.moveTo(...scr(p))); ox.stroke(); ox.restore();
+  if (l.parent || S.doc.camera || l.type === 'character') return; const pts = []; if (l.along) pts.push(...l.along.points); else { const ks = [...(l.keys.x || []), ...(l.keys.y || [])].map(k => k.t); const a = Math.min(...ks), b = Math.max(...ks); for (let i = 0; i <= 40; i++) { const o = liveAt(l, a + (b - a) * i / 40); pts.push([o.x, o.y]); } } ox.save(); ox.setLineDash([4, 4]); ox.beginPath(); pts.forEach((p, i) => i ? ox.lineTo(...scr(p)) : ox.moveTo(...scr(p))); ox.stroke(); ox.restore();
 }
 import { evalLayer } from './core.js'; const liveAt = (l, t) => evalLayer(l, t);
 
 function handles(id) {
-  const b = env.boxes[id], l = getLayer(S.doc, id); if (!b || !l) return []; const P = (u, v) => scr(pt(b.m, b.x + b.w * u, b.y + b.h * v)), L = [['nw', 0, 0], ['ne', 1, 0], ['se', 1, 1], ['sw', 0, 1]], sides = ['text', 'counter'].includes(l.type) ? [['w', 0, .5], ['e', 1, .5]] : ['group', 'line', 'counter'].includes(l.type) ? [] : [['n', .5, 0], ['e', 1, .5], ['s', .5, 1], ['w', 0, .5]];
+  const b = env.boxes[id], l = getLayer(S.doc, id); if (!b || !l || l.shot) return []; const P = (u, v) => scr(pt(b.m, b.x + b.w * u, b.y + b.h * v)), L = [['nw', 0, 0], ['ne', 1, 0], ['se', 1, 1], ['sw', 0, 1]], sides = ['text', 'counter'].includes(l.type) ? [['w', 0, .5], ['e', 1, .5]] : ['character', 'prop', 'group', 'line', 'counter'].includes(l.type) ? [] : [['n', .5, 0], ['e', 1, .5], ['s', .5, 1], ['w', 0, .5]];
   const r = [...L, ...sides].map(([k, u, v]) => ({ k, u, v, p: P(u, v) })), t = P(.5, 0), c = P(.5, .5), d = Math.hypot(t[0] - c[0], t[1] - c[1]) || 1, up = d > 2 ? [(t[0] - c[0]) / d, (t[1] - c[1]) / d] : [0, -1]; r.push({ k: 'rot', p: [t[0] + up[0] * 24, t[1] + up[1] * 24] }); return r;
 }
-const topOf = id => { let l = getLayer(S.doc, id); while (l?.parent && l.parent !== inGroup) l = getLayer(S.doc, l.parent); return l?.id; };
+const topOf = id => { let l = getLayer(S.doc, id); while (l?.parent && l.parent !== inGroup && !(getLayer(S.doc, l.parent)?.shot && l.type !== 'decor')) l = getLayer(S.doc, l.parent); return l?.id; };
 function hit(p, deep) {
   for (let i = S.doc.layers.length - 1; i >= 0; i--) { const l = S.doc.layers[i], b = env.boxes[l.id]; if (!b || l.locked || l.type === 'group' || b.op < .02) continue; const pad = 5 / Z / Math.max(.05, Math.hypot(b.m[0], b.m[1])), q = pt(inv(b.m), ...p); if (q[0] < b.x - pad || q[1] < b.y - pad || q[0] > b.x + b.w + pad || q[1] > b.y + b.h + pad) continue; if (l.type === 'ellipse' && ((q[0] - b.x - b.w / 2) / (b.w / 2 + pad)) ** 2 + ((q[1] - b.y - b.h / 2) / (b.h / 2 + pad)) ** 2 > 1) continue; const full = b.w >= S.doc.width && b.h >= S.doc.height && ['pattern', 'rect', 'image', 'video'].includes(l.type); const id = deep ? l.id : topOf(l.id); if (full && !S.sel.includes(id) && !deep) { continue; } return id; }
   return null;
@@ -54,9 +54,9 @@ over.addEventListener('pointerdown', e => {
   if (k) { const l = getLayer(S.doc, S.sel[0]), o = live(l), b = env.boxes[l.id], c = pt(b.m, b.x + b.w / 2, b.y + b.h / 2); drag = { k, l: structuredClone(l), o, b: { ...b }, c, p, key, par: parentM(l) }; return; }
   let id = hit(p); if (!id) { inGroup = null; if (!e.shiftKey) select([]); drag = { mq: p }; return; }
   if (e.shiftKey) { select(S.sel.includes(id) ? S.sel.filter(i => i !== id) : [...S.sel, id]); return; } if (!S.sel.includes(id)) select([id]);
-  if (e.altKey) duplicate(false); drag = { move: S.sel.map(i => getLayer(S.doc, i)).filter(l => !l.locked).map(l => ({ l, o: live(l), im: inv(parentM(l)) })), p, key, sn: snaps(S.sel), bb: bbox(S.sel) };
+  if (e.altKey) duplicate(false); drag = { move: S.sel.map(i => getLayer(S.doc, i)).filter(l => !l.locked && !l.shot).map(l => ({ l, o: live(l), im: inv(parentM(l)) })), p, key, sn: snaps(S.sel), bb: bbox(S.sel) };
 });
-function parentM(l) { const b = env.boxes[l.id]; if (l.parent && env.boxes[l.parent]) return env.boxes[l.parent].m; if (!b) return [1, 0, 0, 1, 0, 0]; if (!S.doc.camera) return [1, 0, 0, 1, 0, 0]; const o = live(l), c = Math.cos(o.rotation * Math.PI / 180), s = Math.sin(o.rotation * Math.PI / 180), M = [c * o.scale * o.scaleX, s * o.scale * o.scaleX, -s * o.scale * o.scaleY, c * o.scale * o.scaleY, o.x, o.y]; return mul(b.m, inv(M)); }
+function parentM(l) { const b = env.boxes[l.id]; if (b?.pm) return b.pm; if (l.parent && env.boxes[l.parent]) return env.boxes[l.parent].m; if (!b) return [1, 0, 0, 1, 0, 0]; if (!S.doc.camera) return [1, 0, 0, 1, 0, 0]; const o = live(l), c = Math.cos(o.rotation * Math.PI / 180), s = Math.sin(o.rotation * Math.PI / 180), M = [c * o.scale * o.scaleX, s * o.scale * o.scaleX, -s * o.scale * o.scaleY, c * o.scale * o.scaleY, o.x, o.y]; return mul(b.m, inv(M)); }
 const bbox = ids => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const i of ids) if (env.boxes[i]) for (const p of corners(env.boxes[i])) { a = Math.min(a, p[0]); b = Math.min(b, p[1]); c = Math.max(c, p[0]); d = Math.max(d, p[1]); } return [a, b, c, d]; };
 function snaps(ids) { const W = S.doc.width, H = S.doc.height, xs = [0, W / 2, W], ys = [0, H / 2, H], skip = new Set(ids.flatMap(i => [i, ...descendants(S.doc, i)])); for (const l of S.doc.layers) if (!skip.has(l.id) && env.boxes[l.id] && !l.parent) { const [a, b, c, d] = bbox([l.id]); xs.push(a, (a + c) / 2, c); ys.push(b, (b + d) / 2, d); } return [xs, ys]; }
 over.addEventListener('pointermove', e => {

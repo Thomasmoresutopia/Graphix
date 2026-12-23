@@ -1,5 +1,6 @@
 // État de l'éditeur et synchronisation avec le serveur local.
 import { applyOp, newDoc, evalLayer, getLayer, uid } from './core.js';
+import { expand } from './scenes.js';
 export const CLIENT = uid('w');
 export const S = { doc: newDoc(), id: '', rev: 0, sel: [], time: 0, playing: false, hist: {}, settings: {}, agents: [], templates: [], busy: false, icons: null };
 const subs = {};
@@ -13,6 +14,7 @@ export function h(tag, attrs = {}, ...kids) {
 }
 export const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); for (const d of S.icons?.[n]?.[0] || []) { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); s.append(p); } return s; };
 
+const MACROS = new Set(['shot', 'cast', 'beat', 'music', 'voiced']);
 export async function post(url, data = {}) {
   const r = await fetch(url, { method: 'POST', body: JSON.stringify({ ...data, client: CLIENT }) }), j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error || 'Le moteur ne répond pas'); return j;
@@ -20,7 +22,7 @@ export async function post(url, data = {}) {
 let chain = Promise.resolve(), pending = new Map(), flushT;
 // Applique tout de suite à l'écran, puis envoie au serveur (glissers regroupés).
 export function commit(ops, { label = 'Modification', merge = null, live = false } = {}) {
-  const w = []; for (const op of ops) applyOp(S.doc, op, w); if (w.length) console.warn(w); emit('doc', { local: true });
+  const w = [], flat = []; for (const op of ops) for (const o of MACROS.has(op.op) || (op.op === 'doc' && op.refit) ? expand(S.doc, op, S.brand) : [op]) { applyOp(S.doc, o, w); flat.push(o); } ops = flat; if (w.length) console.warn(w); emit('doc', { local: true });
   const send = () => { chain = chain.then(() => post('/api/ops', { ops, label, merge })).catch(e => { toast(e.message); resync(); }); };
   if (!live) { flush(); send(); return; }
   for (const op of ops) { const k = op.op + (op.id || ''); const p = pending.get(k); if (p && op.set) p.op = { ...op, set: deep(p.op.set, op.set) }; else pending.set(k, { op, label, merge }); }

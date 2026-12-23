@@ -48,7 +48,7 @@ export function schedule(ctx, dest, l, buf, from) { // from : instant du projet 
 }
 export async function mixdown(rate = 48000) {
   const ls = [...audible(), ...S.doc.layers.filter(l => l.type === 'video' && l.asset && !l.hidden && !l.muted && l.volume !== 0)]; if (!ls.length) return null;
-  const o = new OfflineAudioContext(2, Math.ceil(S.doc.duration * rate), rate); let n = 0; for (const l of ls) { const b = S.doc.assets[l.asset] && await buffer(S.doc.assets[l.asset]); if (b && schedule(o, o.destination, l, b, 0)) n++; } return n ? o.startRendering() : null;
+  const o = new OfflineAudioContext(2, Math.ceil(S.doc.duration * rate), rate); let n = 0; for (const l of ls) { const b = S.doc.assets[l.asset] && await buffer(S.doc.assets[l.asset]); if (b && schedule(o, o.destination, l, b, 0)) n++; } if (!n) return null; const out = await o.startRendering(); let top = 0; for (let c = 0; c < out.numberOfChannels; c++) for (const v of out.getChannelData(c)) top = Math.max(top, Math.abs(v)); if (top > .97) for (let c = 0; c < out.numberOfChannels; c++) { const a = out.getChannelData(c); for (let i = 0; i < a.length; i++) a[i] *= .97 / top; } return out;
 }
 export async function play(from) {
   if (from != null) seek(from); if (S.time >= S.doc.duration - .02) S.time = 0; await fontsReady(); stopAudio(); const ls = audible(); const bufs = await Promise.all(ls.map(l => buffer(S.doc.assets[l.asset])));

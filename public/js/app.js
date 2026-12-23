@@ -10,6 +10,7 @@ import * as voice from './voice.js';
 import { present, presenting, spoken, quick } from './present.js';
 import { run, look } from './export.js';
 import { addPanel, mediaPanel, probe } from './add.js';
+import { voices, voiceStatus, addShot } from './studio.js';
 import { dlg, exportDialog, projectsDialog, settingsDialog, brandDialog, helpDialog, theme } from './dialogs.js';
 
 const box = $('#prompt'), reply = $('#reply'), chat = $('#tab-chat'), bar = $('#voicebar'), sug = $('#suggest'); window.__play = () => play(S.time);
@@ -17,12 +18,12 @@ const plain = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, 
 
 // ---------- la ligne de l'agent ----------
 const TOOL = { look: 'regarde le rendu', get_project: 'lit le projet', get_guide: 'lit le mode d’emploi', search_icons: 'cherche une icône', export: 'exporte', playback: 'contrôle la lecture', import_asset: 'importe un média', project: 'gère les projets', history: 'revient en arrière', select: 'sélectionne', list_assets: 'liste les médias' };
-const HINTS = ['Dites ou écrivez ce que vous voulez voir', 'Fais une présentation de notre plan 2027 en six scènes', 'Mets le titre en bleu et plus grand', 'Ajoute un graphique avec 12, 30 et 48 %', 'Transforme cette scène en étapes', 'Passe en format vertical'];
+const HINTS = ['Dites ou écrivez ce que vous voulez voir', 'Fais une présentation de notre plan 2027 en six scènes', 'Mets le titre en bleu et plus grand', 'Ajoute un graphique avec 12, 30 et 48 %', 'Transforme cette scène en étapes', 'Passe en format vertical', 'Fais un dessin animé sur un renard qui cherche sa maison'];
 let hi = 0, note = null, noteT, live = '', liveMsg = null, edited = 0;
 const agentName = () => S.agents.find(a => a.key === S.settings.agent)?.name || 'Agent';
 export function goalUi() { // le but de l'agent et ce qu'il fait maintenant ; au repos, une idée de demande
   const g = S.goal || {}, busy = S.busy || g.state === 'busy'; S.working = busy; bar.classList.toggle('busy', busy); box.classList.toggle('goal', busy && !!g.goal); box.placeholder = busy && g.goal ? g.goal.replace(/\s+/g, ' ') : HINTS[hi % HINTS.length];
-  reply.textContent = note ? note.t : busy ? `${g.who || agentName()} ${g.action || 'réfléchit'}…` : ['done', 'error'].includes(g.state) ? g.action || '' : ''; reply.classList.toggle('err', note ? !!note.err : !busy && g.state === 'error'); reply.classList.toggle('new', !busy && !note);
+  reply.textContent = note ? note.t : busy ? `${g.who || agentName()} ${g.action || 'réfléchit'}…` : voiceStatus() || (['done', 'error'].includes(g.state) ? g.action || '' : ''); reply.classList.toggle('err', note ? !!note.err : !busy && g.state === 'error'); reply.classList.toggle('new', !busy && !note);
   const b = $('#send'), stop = S.busy && !box.value.trim(); b.hidden = !stop && !box.value.trim(); b.title = stop ? 'Arrêter l’agent' : 'Envoyer (Entrée)'; b.replaceChildren(icon(stop ? 'square' : 'arrow-up'));
 }
 export function say(t, err, brief) { note = t ? { t, err } : null; clearTimeout(noteT); if (t) noteT = setTimeout(() => { note = null; goalUi(); }, brief ? 2600 : 9000); goalUi(); }
@@ -59,12 +60,12 @@ const handlers = {
     if (d.state === 'start') { live = ''; liveMsg = null; edited = 0; S.busy = true; goalUi(); }
     if (d.state === 'text') { live += d.text; liveMsg ||= log('ai', ''); liveMsg.textContent = live.trim(); chat.scrollTop = 1e6; }
     if (d.state === 'done') { if (d.error === 'arrêté') say('Arrêté.', false, true); else if (d.error) log('err', d.error); else { const t = live.trim() || 'C’est fait.'; if (!liveMsg) log('ai', t); voice.speak(t); if (edited && !S.playing && !presenting()) play(edited > 3 || S.time > S.doc.duration - .3 ? 0 : S.time); } live = ''; liveMsg = null; }
-    if (d.state === 'busy' || d.state === 'idle') { S.busy = d.state === 'busy'; goalUi(); }
+    if (d.state === 'busy' || d.state === 'idle') { S.busy = d.state === 'busy'; goalUi(); if (!S.busy) post('/api/voix').then(voices, () => { }); }
   },
   tool(d) { if (d.name === 'edit') edited += d.n || 1; log('tool', `${d.who} ${d.what || TOOL[d.name] || (d.name === 'edit' ? 'modifie la scène' : d.name)}`); },
   play(d) { d.action === 'present' ? present({ from: 0 }) : d.action === 'play' ? play(d.time) : (pause(), d.time != null && seek(d.time)); }, select(d) { select(d.ids, true); },
   agents(d) { S.agents = d.agents; S.settings = d.settings; goalUi(); if (dlg.open && dlg.dataset.kind === 'agent') settingsDialog(); },
-  brand(d) { S.brand = d.brand; },
+  brand(d) { S.brand = d.brand; }, voix(d) { voices(d); goalUi(); },
   pull(d) { const e = $('#pull'); if (e) e.textContent = d.error ? 'Échec : ' + d.error : d.done ? 'Installé.' : `Téléchargement : ${Math.round(d.p * 100)} %`; else if (d.done) toast(`Le modèle ${d.model} est prêt : l’IA locale est maintenant utilisée.`); else if (d.error) toast('Le téléchargement du modèle a échoué : ' + d.error); },
   async ask({ rid, kind, params }) { let r; try { if (kind === 'look') r = await look(params.times); else if (kind === 'export') { const t = toast('Export en cours…', null, 1e9); try { r = await run({ ...params, quality: 1 }, p => { t.firstChild.textContent = `Export en cours : ${Math.round(p * 100)} %`; }); } finally { t.remove(); } toast(`Exporté : ${r.name}`, ['Ouvrir le dossier', () => post('/api/reveal')]); } else if (kind === 'probe') r = await probe(S.doc.assets[params.id]); } catch (e) { r = { error: e.message }; } post('/api/answer', { rid, ...r }); },
 };
@@ -111,6 +112,7 @@ const del = () => { if (S.sel.length) commit(S.sel.length === 1 && isScene(S.sel
 function dup() { const id = S.sel[0]; if (S.sel.length !== 1 || !isScene(id)) return stage.duplicate(); const all = scenes(S.doc), order = all.map(l => l.id), lens = Object.fromEntries(all.map((l, j) => [l.id, (all[j + 1]?.start ?? S.doc.duration) - l.start])), c = cloneScene(S.doc, id), merge = 'turn-' + uid('d'); lens[c.id] = lens[id]; order.splice(order.indexOf(id) + 1, 0, c.id); commit(c.ops, { label: 'Dupliquer la scène', merge }); commit(arrange(S.doc, order, lens), { label: 'Dupliquer la scène', merge }); select([c.id]); }
 on('context', ({ x, y }) => {
   const l = getLayer(S.doc, S.sel[0]), set = ['Régler', () => openPanel('props', true), 'Entrée', 'sliders-horizontal']; if (!l) return openMenu(x, y, [...COMMANDS().slice(0, 8).map(c => c.slice(0, 4)), '-', ['Coller', stage.paste, 'Ctrl+V', 'clipboard'], ['Ajuster la vue', stage.zoomFit, '0', 'maximize']]);
+  if (l.shot) return openMenu(x, y, [['Lire ce plan', () => play(l.start), '', 'play'], ['Scénario et réglages', set[1], 'Entrée', 'clapperboard'], ['Ajouter un plan', () => addShot(l.shot.set), '', 'plus'], ['Dupliquer le plan', dup, 'Ctrl+D', 'copy-plus'], ['Supprimer le plan', del, 'Suppr', 'trash']]);
   if (isScene(l.id)) return openMenu(x, y, [['Présenter à partir d’ici', () => present({ from: Math.max(0, steps(S.doc).findIndex(s => s.t > l.start)) }), '', 'presentation'], ['Notes et réglages', set[1], 'Entrée', 'notebook-pen'], ['Dupliquer la scène', dup, 'Ctrl+D', 'copy-plus'], ['Supprimer la scène', del, 'Suppr', 'trash']]);
   const mv = to => () => commit(S.sel.map(id => ({ op: 'move', id, to })), { label: 'Réordonner' }); openMenu(x, y, [set, ['Copier', stage.copy, 'Ctrl+C', 'copy'], ['Dupliquer', dup, 'Ctrl+D', 'copy-plus'], '-', ['Premier plan', mv('front'), '', 'bring-to-front'], ['Avancer', mv('forward'), ']', 'arrow-up'], ['Reculer', mv('backward'), '[', 'arrow-down'], ['Arrière-plan', mv('back'), '', 'send-to-back'], '-', l.type === 'group' ? ['Dissocier', stage.ungroup, 'Ctrl+Maj+G', 'ungroup'] : ['Grouper', stage.groupSel, 'Ctrl+G', 'group'], ['Supprimer', del, 'Suppr', 'trash']]);
 });
@@ -129,7 +131,7 @@ addEventListener('keydown', e => {
 
 // ---------- démarrage ----------
 (async () => {
-  const [st, ic] = await Promise.all([fetch('/api/state').then(r => r.json()), fetch('/vendor/icons.json').then(r => r.json())]); S.icons = env.icons = ic; for (const k of ['settings', 'agents', 'templates', 'url', 'busy', 'brand', 'goal']) S[k] = st[k]; if (S.goal?.state !== 'busy') S.goal = { state: 'idle' }; theme(st.settings.theme); for (const b of document.querySelectorAll('[data-i]')) b.prepend(icon(b.dataset.i));
+  const [st, ic] = await Promise.all([fetch('/api/state').then(r => r.json()), fetch('/vendor/icons.json').then(r => r.json())]); S.icons = env.icons = ic; for (const k of ['settings', 'agents', 'templates', 'url', 'busy', 'brand', 'goal', 'voices']) S[k] = st[k]; if (S.goal?.state !== 'busy') S.goal = { state: 'idle' }; theme(st.settings.theme); for (const b of document.querySelectorAll('[data-i]')) b.prepend(icon(b.dataset.i));
   chat.append(h('p', { class: 'mut empty' }, 'Vos demandes et les réponses de l’agent s’affichent ici.')); S.id = st.id; take(st, 'open'); addPanel(); goalUi(); await fontsReady(); stage.start(); connect(handlers); voice.offline(); for (const k of ['Vu', 'Voix']) if (localStorage['volubile' + k]) localStorage['graphix' + k] = 1; const first = !localStorage.graphixVu; localStorage.graphixVu = 1; if (first) play(0); else seek(Math.min(1.8, S.doc.duration / 2));
 })().catch(e => { document.body.append(h('div', { class: 'toast', style: { position: 'fixed', left: '20px', top: '60px' } }, 'Graphix n’a pas pu démarrer : ' + e.message)); console.error(e); });
 window.graphix = { S, ask, run, look, play, pause, seek, select, commit, env, present };

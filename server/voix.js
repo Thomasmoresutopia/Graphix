@@ -35,7 +35,7 @@ export const levels = (w, rate) => { const n = Math.round(rate / 25), out = []; 
 function wav(w, rate) { const b = Buffer.alloc(44 + w.length * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + w.length * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(w.length * 2, 40); for (let i = 0; i < w.length; i++) b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, w[i])) * 32767), 44 + i * 2); return b; }
 
 export class Voices {
-  constructor(app) { this.app = app; this.dir = path.join(app.home, 'voix'); this.ready = this.whole(); this.jobs = new Map(); this.n = 0; }
+  constructor(app) { this.app = app; this.dir = path.join(app.home, 'voix'); this.ready = this.whole(); this.jobs = new Map(); this.n = 0; setTimeout(() => this.film(), 1500).unref(); }
   whole() { return FILES.every(([f, n]) => fs.statSync(path.join(this.dir, f), { throwIfNoEntry: false })?.size === n); }
   status() { return { ready: this.ready, size: TOTAL, installing: this.p ?? null, error: this.error || null, saying: this.saying || null, waiting: this.app.doc ? unspoken(this.app.doc).length : 0 }; }
   tell() { this.app.emit('voix', this.status()); }
@@ -58,17 +58,18 @@ export class Voices {
     this.idle = setTimeout(() => { this.w?.then(w => w.terminate()).catch(() => { }); }, 180000); this.idle.unref(); return { wav: wav(m.wav, m.rate), dur: +(m.wav.length / m.rate).toFixed(2), env: levels(m.wav, m.rate) };
   }
   // Fait dire toutes les répliques qui n'ont pas encore de voix, plan par plan
-  async film() {
-    if (!this.ready || this.busy) return; this.busy = true; const app = this.app, bad = new Set(); let done = 0;
+  async film() { // l'IA locale a besoin de tout le processeur : les voix attendent qu'elle ait fini
+    const wait = () => this.app.agents.busy && this.app.settings.agent === 'local'; if (!this.ready || this.busy || wait()) return; this.busy = true; const app = this.app, bad = new Set(); let done = 0;
     try {
       for (; ;) {
-        const all = unspoken(app.doc).filter(q => !bad.has(q.id + q.text)), q0 = all[0]; if (!q0) break; const pid = app.id, mine = all.filter(q => q.id === q0.id), got = [];
+        const all = unspoken(app.doc).filter(q => !bad.has(q.id + q.text)), q0 = all[0]; if (!q0 || wait()) break; const pid = app.id, mine = all.filter(q => q.id === q0.id), got = [];
         for (const q of mine) {
+          if (wait()) break;
           this.saying = { done, total: done + all.length - got.length }; this.tell(); const key = crypto.createHash('sha1').update([q.text, q.voice, q.pitch, q.speed].join('|')).digest('hex').slice(0, 12), known = app.doc.assets['voix-' + key]; let v = known && { asset: known.id, dur: known.dur, env: known.env };
           if (!v) try { const s = await this.say(q.text, q); if (app.id !== pid) break; const a = { id: 'voix-' + key, name: q.text.slice(0, 40), kind: 'audio', file: `voix-${key}.wav`, dur: s.dur, env: s.env }; app.putAsset(a, s.wav); v = { asset: a.id, dur: s.dur, env: s.env }; } catch (e) { bad.add(q.id + q.text); this.error = 'Une réplique n’a pas pu être dite : ' + e.message; continue; }
           got.push({ text: q.text, i: q.i, voice: v }); done++;
         } if (app.id !== pid) { done = 0; continue; } if (got.length) app.quiet([{ op: 'voiced', id: q0.id, lines: got }]);
       }
-    } finally { this.busy = false; this.saying = null; this.tell(); }
+    } catch (e) { this.error = e.message; } finally { this.busy = false; this.saying = null; this.tell(); }
   }
 }

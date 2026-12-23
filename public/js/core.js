@@ -266,7 +266,7 @@ function cleanSteps(list, max, warnings) {
   return out;
 }
 export const isBlank = doc => !doc.layers.some(l => !(l.depth === 0 && l.locked)); // rien d'autre que le logo de la charte
-export const scenes = doc => doc.layers.filter(l => l.type === 'group' && !l.parent && !l.hidden && l.dur < doc.duration * .95).sort((a, b) => a.start - b.start);
+export const scenes = doc => doc.layers.filter(l => l.type === 'group' && !l.parent && !l.hidden && (l.shot || l.dur < doc.duration * .95)).sort((a, b) => a.start - b.start);
 export function steps(doc) {
   if (doc.kind === 'film' && !doc.steps?.length) return [{ t: doc.duration, auto: true }]; // un film se joue d'une traite
   if (doc.steps?.length) { const g = scenes(doc); return doc.steps.map(q => { const l = !q.note && g.findLast(l => l.start <= q.t); return { ...(l?.note && l.start + l.dur >= q.t ? { note: l.note } : {}), ...q, t: Math.min(q.t, doc.duration) }; }); }

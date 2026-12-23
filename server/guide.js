@@ -1,5 +1,28 @@
 import { DEFAULTS, ENTERS, LOOPS, EASES, PATTERNS, CHARTS, FORMATS } from '../public/js/core.js';
 import { THEMES } from '../public/js/scenes.js';
+import { KINDS, AGES, HAIRS, TOPS, BOTTOMS, HATS, MOODS, ACTS } from '../public/js/people.js';
+import { PROPS } from '../public/js/props.js';
+import { SETS, TIMES, WEATHERS } from '../public/js/sets.js';
+import { MUSICS, AMBIENCES, SFX } from '../public/js/film.js';
+
+const k = o => Object.keys(o).join(', ');
+// Comment raconter une histoire : les agents et l'IA locale lisent le même texte
+export const FILM = `A film is a cast and a sequence of shots. You write the script; Graphix draws the scenery, makes the characters act, speak and look at each other, frames them, cuts, and adds subtitles, voices and sounds.
+{"op":"cast","cast":[{"name":"Léa","kind":"human","age":"child","gender":"f","hair":"ponytail","hairColor":"#8a4a24","top":"tshirt","topColor":"#ffd23f"},{"name":"Milo","kind":"fox","legs":4}]}
+  kind: ${k(KINDS)}. age: ${k(AGES)}. gender: f, m. build: slim, normal, round. hair: ${k(HAIRS)}. top: ${k(TOPS)}. bottom: ${k(BOTTOMS)}. hat: ${k(HATS)}. Also skin, hairColor, topColor, bottomColor, hatColor, fur (hex colors), glasses, beard, scarf, pattern (stripes, dots). Animals: legs 4 for a real animal, 2 with a top for one that lives like a person. Send only what changes to edit someone.
+{"op":"shot","place":"forest","time":"day","cast":[{"who":"Milo","at":"right","mood":"sad","do":"sit"}],"beats":[{"who":"Léa","do":"enter"},{"who":"Léa","say":"Bonjour petit renard !","mood":"surprised"},{"who":"Milo","say":"Je suis perdu...","mood":"sad"},{"who":"Léa","do":"walk","to":"Milo"}]}
+  place: ${k(SETS)}. time: ${k(TIMES)}. weather: ${k(WEATHERS)}.
+  beats play one after the other. A beat: who (a cast name, or "narrator" for a voice over), say (one line of dialogue), do, mood, to (a name or a position), look (a name, up, down, camera), with (an object in hand), sfx, wait (seconds), "together":true to start with the previous beat.
+  do: enter, exit, ${Object.keys(ACTS).filter(a => a !== 'idle' && a !== 'front').join(', ')}. mood: ${k(MOODS)}.
+  positions: far-left, left, center, right, far-right, off-left, off-right, or a number from -1 to 1.
+  props: [{"prop":"car","at":"off-left","to":"off-right","front":true}] ("up" cm above the ground, "rise" cm it climbs, "beat" index at which it starts moving, "dur", "scale", "color"), objects: ${k(PROPS)}.
+  Optional: title and text (written on the picture, for the opening and the end), transition: cut, fade, iris, wipe. frame: auto, wide, full, medium, close. move: auto, static, push, pull, left, right, follow. sound: ${k(AMBIENCES)}. sfx: ${k(SFX)}. Framing, sounds of the place and length are chosen for you.
+{"op":"music","mood":"gentle"}   ${k(MUSICS)}, none
+TELLING IT WELL
+- Start with a shot that shows the place with the film title (no beats, or a narrator line). End with a last shot whose title is the closing word ("Fin").
+- Something must happen: a wish, an obstacle, a turn, an ending. Show feelings by mood and action, not only by talking.
+- One shot = one place and one moment, 2 to 5 beats, 5 to 15 seconds. Dialogue lines under 14 words. Vary places, times of day and who speaks. A character who leaves uses "do":"exit".
+- 4 to 6 shots make about 45 seconds.`;
 
 // Mode d'emploi envoyé aux agents. En anglais : c'est la langue que tous les modèles suivent le mieux.
 export const GUIDE = `You operate Graphix, a graphic design and motion design editor, through its MCP tools. A human is watching the canvas live and talks or types to you. Every tool call shows up immediately.
@@ -24,6 +47,11 @@ Usual path for a deck: project new, theme, then 5 to 10 scenes with varied layou
 Stops inside a scene: {op:"doc", set:{steps:[{t, note}]}} replaces the automatic list; give every stop, including the last one.
 If the state has "brand", use only its colors and fonts, and follow its rules.
 
+ANIMATED FILMS (2D cartoon, story, explainer with characters)
+${FILM}
+To change a shot: {"op":"shot","replace":"plan2","time":"night"} keeps everything you do not send (beats is replaced as a whole). {"op":"beat","id":"plan2","index":1,"say":"..."} changes one line; add "insert":true to insert, "remove":true to delete. {"op":"remove","id":"plan2"} deletes a shot. To reorder or fine tune by hand, a shot is a group: its layers are "plan2-p-lea" (character: x, y, face, mood, acts), "plan2-decor-mid", "plan2-v1" (voice)... get_project with id shows them; what you change by hand is kept when the shot is rebuilt.
+A new film: project new, then cast, music and the shots in one or two edit calls, then look at a few times. Characters can also live in a presentation or a composition: {op:"add",layer:{type:"character",look:{kind:"robot"},x,y (feet),h,mood,acts:[{t,do,dur}]}}, {type:"prop",prop,h,x,y (base)}, {type:"decor",set,time,weather,w,h}.
+
 COORDINATES
 Canvas pixels, origin top left. x,y is the CENTER of a layer (not its corner). Times are seconds. Array order is back to front; "add" puts the layer on top.
 A child (parent: groupId) uses coordinates relative to the group center, and its start is relative to the group start. Use groups as scenes: a group with start, dur, enter, exit, and its children inside. Create the group before its children, in the same call if you like.
@@ -39,7 +67,7 @@ shadow {x,y,blur,color}, glow {blur,color}, filter {brightness,contrast,saturate
 Fill: a CSS color or a gradient {type:"linear"|"radial"|"conic", angle, stops:[[0,"#.."],[1,"#.."]]}. Strokes: stroke, strokeWidth, dash:[on,off], cap, trimStart/trimEnd 0..1 (draws part of the line).
 
 TYPES AND DEFAULTS
-${Object.entries(DEFAULTS).filter(([k]) => k !== 'group').map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n')}
+${Object.entries(DEFAULTS).filter(([k]) => !['group', 'character', 'decor', 'prop'].includes(k)).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n')}
 text: w > 0 wraps in that width; "\\n" breaks lines; wrap words in *stars* and set accentFill + accent:true to color them; upper:true; box:{fill,pad,radius,perLine} adds a label background. tracking is in em.
 counter: animates from "from" to "to". chart: labels + series, or data:[{label,value,color}]; chart is one of ${Object.keys(CHARTS).join(', ')}; highlight:index colors one bar and greys the rest; total for progress/radial/pictogram; center text for donut; icon for pictogram; thickness; it grows by itself (growDur, growStagger). Put its title in a separate text layer. For dark backgrounds set ink and muted to light colors.
 icon: any Lucide icon, find names with search_icons; w,h and strokeWidth (24-unit grid). path: SVG path data d with viewBox. polygon sides; star sides + inner. line: points relative to the layer center, curve:true for a smooth line, arrowEnd.

@@ -1,5 +1,5 @@
 // Scènes prêtes à l'emploi : l'agent (ou l'import d'un PowerPoint) donne le contenu, ce fichier fait la mise en page et l'animation.
-import { shotOps, castOps, musicOps, voicedOps } from './film.js';
+import { shotOps, castOps, musicOps, voicedOps, beatOps, refitFilm } from './film.js';
 import { CHARTS, theme as brandTheme, contrast, readable, hexMix, rgba, getLayer, scenes, descendants, clamp, uid, isBlank } from './core.js';
 
 // Largeur de chaque caractère (de l'espace au tilde, en millièmes, base 36) : le serveur n'a pas de canvas pour mesurer.
@@ -142,7 +142,8 @@ export function sceneOps(doc, spec, brand) {
 export const themeOps = (doc, name, brand) => { const t = brand?.colors?.length ? null : THEMES[name]; return [{ op: 'doc', set: t ? { background: t.bg, palette: [...t.c], theme: name } : {} }]; };
 // Développe les raccourcis « scene » et « theme » en opérations ordinaires, une par une
 export function expand(doc, op, brand) {
-  if (op.op === 'shot') { const q = { ...op, ...(typeof op.shot === 'object' ? op.shot : {}) }, r = shotOps(doc, q); op.notes = q.notes; op.made = r.id; return r.ops; } if (op.op === 'cast') return castOps(doc, op); if (op.op === 'voiced') return voicedOps(doc, op); if (op.op === 'music') return musicOps(doc, op);
+  if (op.op === 'shot') { const q = { ...op, ...(typeof op.shot === 'object' ? op.shot : {}) }, r = shotOps(doc, q); op.notes = q.notes; op.made = r.id; return r.ops; } if (op.op === 'cast') return castOps(doc, op); if (op.op === 'beat') return beatOps(doc, op); if (op.op === 'voiced') return voicedOps(doc, op); if (op.op === 'music') return musicOps(doc, op);
+  if (op.op === 'doc' && op.refit && doc.layers.some(l => l.shot)) return refitFilm(doc, op);
   if (op.op === 'theme') return themeOps(doc, op.name || op.theme, brand); if (op.op !== 'scene') return [op]; const s = { ...op, ...(op.scene || op.set || {}) }, r = sceneOps(doc, s, brand); op.made = r.id; return r.ops;
 }
 export const ripple = (doc, id) => { const all = scenes(doc), i = all.findIndex(l => l.id === id), s = all[i], n = all[i + 1]; if (!s) return [{ op: 'remove', id }]; const gone = n ? n.start - s.start : s.dur - (all[i - 1] ? Math.max(0, all[i - 1].start + all[i - 1].dur - s.start) : 0), ops = [{ op: 'remove', id }]; if (!(gone > 0) || all.length < 2) return ops; for (const l of doc.layers) if (!l.parent && l.id !== id && l.start > s.start + .01) ops.push({ op: 'update', id: l.id, set: { start: +(l.start - gone).toFixed(3) } }); const d = +(doc.duration - gone).toFixed(3); ops.push({ op: 'doc', set: { duration: d, ...(doc.steps ? { steps: doc.steps.filter(q => q.t < s.start + .01 || q.t >= s.start + gone).map(q => q.t < s.start + .01 ? q : { ...q, t: q.t - gone }) } : {}) } }); for (const l of doc.layers) if (!l.parent && l.depth === 0 && l.start + l.dur > d) ops.push({ op: 'update', id: l.id, set: { dur: d - l.start } }); return ops; };
@@ -155,5 +156,5 @@ export function arrange(doc, ids, lens = {}) {
   const d = +t.toFixed(3); ops.push({ op: 'doc', set: { duration: d, ...(doc.steps ? { steps: null } : {}) } }); for (const l of doc.layers) if (!l.parent && !all.includes(l)) { if (Math.abs(l.start + l.dur - doc.duration) < .1) ops.push({ op: 'update', id: l.id, set: { dur: Math.max(.1, +(d - l.start).toFixed(3)) } }); if (l.depth === 0) ops.push({ op: 'move', id: l.id, to: 'front' }); } return ops;
 }
 export function cloneScene(doc, id) { // copie juste après l'originale
-  const g = getLayer(doc, id), map = new Map([id, ...descendants(doc, id)].map(i => [i, uid('s')])), ops = [...map.keys()].map(i => getLayer(doc, i)).sort((a, b) => (a.id !== id) - (b.id !== id) || doc.layers.indexOf(a) - doc.layers.indexOf(b)).map(l => ({ op: 'add', layer: { ...structuredClone(l), id: map.get(l.id), ...(map.has(l.parent) ? { parent: map.get(l.parent) } : {}), ...(map.has(l.matte) ? { matte: map.get(l.matte) } : {}), ...(l.id === id ? { start: +(g.start + .001).toFixed(3) } : {}) } })); return { id: map.get(id), ops };
+  const g = getLayer(doc, id), nid = uid(g.shot ? 'plan' : 's'), map = new Map([id, ...descendants(doc, id)].map(i => [i, i === id ? nid : g.shot && i.startsWith(id + '-') ? nid + i.slice(id.length) : uid('s')])), ops = [...map.keys()].map(i => getLayer(doc, i)).sort((a, b) => (a.id !== id) - (b.id !== id) || doc.layers.indexOf(a) - doc.layers.indexOf(b)).map(l => ({ op: 'add', layer: { ...structuredClone(l), id: map.get(l.id), ...(map.has(l.parent) ? { parent: map.get(l.parent) } : {}), ...(map.has(l.matte) ? { matte: map.get(l.matte) } : {}), ...(l.id === id ? { start: +(g.start + .001).toFixed(3) } : {}) } })); return { id: map.get(id), ops };
 }

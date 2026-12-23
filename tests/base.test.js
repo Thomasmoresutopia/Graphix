@@ -7,6 +7,11 @@ import { Local, Reader, normalize, numbers, joined } from '../server/local.js';
 import { parse } from '../public/js/commands.js';
 import { cmdEscape } from '../server/agents.js';
 import { TEMPLATES } from '../server/templates.js';
+import { getLayer } from '../public/js/core.js';
+import { unspoken } from '../public/js/film.js';
+import { renderFrame, SvgG } from '../public/js/render.js';
+import { sound } from '../server/sons.js';
+import { filmAsk } from '../server/local.js';
 
 const doc = () => TEMPLATES.find(t => t.id === 'bienvenue').make();
 const run = (t, sel = []) => { const d = doc(), r = parse(t, { doc: d, sel, time: 1 }); for (const x of r || []) for (const o of x.ops || []) applyOp(d, o); return [d, r]; };
@@ -71,3 +76,25 @@ test('une IA locale compatible OpenAI pilote le projet', async () => {
     assert.equal(err, null); assert.equal(said, 'Le titre est vert.'); assert.equal(d.layers[0].fill, '#0a5c36'); assert.equal(app.goal.action, 'colore le titre'); assert.equal(seen.length, 3); assert.equal(seen[2][0], 'Bearer cle'); assert.equal(ia.report().servers.find(s => s.key === 'perso').models.length, 1);
   } finally { srv.close(); }
 });
+
+// ---------- films ----------
+const FILM = [{ op: 'cast', cast: [{ name: 'Léa', age: 'child', gender: 'girl', skin: 'dark', topColor: 'jaune' }, { name: 'Milo', kind: 'fox', legs: 4 }] }, { op: 'music', mood: 'gentle' },
+  { op: 'shot', place: 'forest', title: 'Le renard perdu' },
+  { op: 'shot', place: 'Forêt', cast: [{ who: 'Milo', at: 'right', do: 'sit' }], beats: [{ who: 'Léa', do: 'enter' }, { who: 'Léa', say: 'Bonjour petit renard !', mood: 'surprised' }, { who: 'Milo', say: 'Je suis perdu.' }] },
+  { op: 'shot', place: 'kitchen', time: 'night', beats: [{ who: 'narrator', say: 'Et ce fut la fin.' }, { who: 'Papi', do: 'wave' }] }];
+const shoot = (ops, doc = newDoc()) => { const w = []; for (const op of ops) { for (const o of expand(doc, op)) applyOp(doc, o, w); if (op.notes) w.push(...op.notes); } return { doc, w }; };
+test('un film : distribution, plans bout à bout, voix et sous-titres', () => {
+  const { doc, w } = shoot(FILM), s = scenes(doc); assert.deepEqual(w, []); assert.equal(doc.kind, 'film'); assert.equal(s.length, 3); assert.deepEqual(doc.cast.map(c => c.name), ['Léa', 'Milo', 'Papi']); assert.equal(doc.cast[0].look.gender, 'f'); assert.match(doc.cast[0].look.skin, /^#/);
+  for (let i = 1; i < s.length; i++) assert.ok(Math.abs(s[i].start - s[i - 1].start - s[i - 1].dur) < .02); assert.ok(Math.abs(doc.duration - s[2].start - s[2].dur) < .02); assert.equal(getLayer(doc, 'musique').dur, doc.duration); assert.equal(steps(doc).length, 1);
+  const v = doc.layers.filter(l => l.who); assert.deepEqual(v.map(l => l.who), ['lea', 'milo', 'narrator']); assert.ok(doc.layers.some(l => l.sub && l.text === 'Je suis perdu.')); assert.equal(unspoken(doc).length, 3);
+});
+test('une retouche à la main survit quand les vraies voix arrivent', () => {
+  const { doc } = shoot(FILM), id = scenes(doc)[1].id, was = scenes(doc)[2].start; applyOp(doc, { op: 'update', id: id + '-p-milo', set: { x: 123 } }); applyOp(doc, { op: 'add', layer: { id: 'soleil', type: 'ellipse', parent: id } });
+  shoot([{ op: 'voiced', id, lines: [{ i: 1, text: 'Bonjour petit renard !', voice: { asset: 'son-bruit-pop', dur: 6, env: '0559' } }] }], doc); assert.equal(getLayer(doc, id + '-p-milo').x, 123); assert.ok(getLayer(doc, 'soleil')); assert.equal(getLayer(doc, id + '-v2').env, '0559'); assert.ok(scenes(doc)[2].start > was + 2); assert.equal(unspoken(doc).length, 2);
+  shoot([{ op: 'shot', replace: id, time: 'night' }], doc); assert.equal(getLayer(doc, id + '-v2').env, '0559'); shoot([{ op: 'beat', id, index: 1, say: 'Salut !' }], doc); assert.equal(getLayer(doc, id + '-v2').env, undefined); assert.equal(scenes(doc).length, 3);
+});
+test('ce qui est inconnu dans un film est signalé sans rien casser', () => { const { doc, w } = shoot([{ op: 'shot', place: 'volcano', beats: [{ who: 'Bob', do: 'levitate', say: 'Oh !' }], props: ['chaise', 'zorglub'] }]); assert.equal(w.length, 3); assert.equal(scenes(doc)[0].shot.set, 'studio'); assert.equal(scenes(doc)[0].shot.props.length, 1); });
+test('changer le format refait les plans', () => { const { doc } = shoot(FILM); shoot([{ op: 'doc', set: { width: 1080, height: 1920 }, refit: true }], doc); assert.equal(scenes(doc)[1].x, 540); assert.equal(getLayer(doc, scenes(doc)[1].id + '-decor-sky').w, 1080); });
+test('chaque plan se dessine à tout instant', () => { const { doc } = shoot(FILM); doc.layers = doc.layers.filter(l => l.type !== 'text'); for (let t = 0; t < doc.duration; t += 1.3) renderFrame(new SvgG(), doc, t, { icons: {}, boxes: {}, measure: () => 10 }); });
+test('les sons fabriqués sont des WAV corrects', () => { for (const n of ['son-ambiance-rain', 'son-bruit-knock', 'son-musique-funny']) { const b = sound(n); assert.equal(b.toString('latin1', 0, 4), 'RIFF'); let top = 0; for (let i = 44; i < b.length; i += 2) top = Math.max(top, Math.abs(b.readInt16LE(i))); assert.ok(top > 3000 && top <= 32767); } assert.equal(sound('son-bruit-inconnu'), null); });
+test('une demande de film est reconnue', () => { for (const t of ['Fais un film d’animation sur un renard', 'raconte l’histoire d’un robot', 'make a cartoon about a dog']) assert.ok(filmAsk(t), t); for (const t of ['rends ce film plus court', 'anime le titre', 'crée une présentation sur l’histoire de l’art']) assert.ok(!filmAsk(t), t); });

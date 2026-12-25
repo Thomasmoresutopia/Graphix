@@ -3,8 +3,9 @@ import { S, toast, absStart } from './store.js';
 import { evalLayer, steps } from './core.js';
 import { FONTS } from './inspector.js';
 import { env, prepare, mixdown, mediaUrl, pause, redraw } from './player.js';
+import { zip } from './zip.js';
 import { renderTo, renderFrame, SvgG, layoutText } from './render.js';
-export const FORMATS_OUT = { html: 'Présentation interactive (HTML)', pdf: 'PDF', mp4: 'Vidéo MP4', gif: 'GIF animé', png: 'Image PNG', 'png-alpha': 'PNG à fond transparent', svg: 'SVG vectoriel', webm: 'Vidéo WebM', 'webm-alpha': 'WebM à fond transparent', 'png-sequence': 'Suite de PNG (zip)', 'pdf-print': 'PDF vectoriel, pour l’imprimeur' };
+export const FORMATS_OUT = { html: 'Présentation interactive (HTML)', pdf: 'PDF', pptx: 'PowerPoint modifiable', mp4: 'Vidéo MP4', gif: 'GIF animé', png: 'Image PNG', 'png-alpha': 'PNG à fond transparent', svg: 'SVG vectoriel', webm: 'Vidéo WebM', 'webm-alpha': 'WebM à fond transparent', 'png-sequence': 'Suite de PNG (zip)', 'pdf-print': 'PDF vectoriel, pour l’imprimeur', md: 'Texte (Markdown)' };
 const BUNDLED = new Set(FONTS); let cancelled = false; export const cancel = () => { cancelled = true; };
 const check = () => { if (cancelled) throw new Error('Export annulé'); };
 const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
@@ -20,6 +21,7 @@ export async function run({ format, time = S.time, scale = 1, motionBlur = false
   cancelled = false; pause(); const d = S.doc, base = (d.name || 'graphix').replace(/[\\/:*?"<>|]+/g, '-'), c = document.createElement('canvas'); scale = Math.max(.1, Math.min(4, +scale || 1)); time = Math.min(Math.max(0, +time || 0), d.duration); env.exact = true;
   try {
     if (format === 'png' || format === 'png-alpha') { await still(c, time, scale, format === 'png-alpha'); return await save(await blobOf(c), base + '.png'); }
+    if (format === 'pptx' || format === 'md') { const m = await import('./pptx-out.js'); return await save(format === 'md' ? m.markdown() : await m.pptx(progress, check), base + '.' + format); }
     if (format === 'svg') return await save(new Blob([await svg(time)], { type: 'image/svg+xml' }), base + '.svg'); if (format === 'pdf') return await save(await pdf(progress), base + '.pdf'); if (format === 'pdf-print') { await print(); return null; } if (format === 'html') { const miss = [...new Set(d.layers.map(l => l.font).filter(f => f && !BUNDLED.has(f) && !Object.values(d.assets).some(a => a.family === f)))], r = await save(await standalone(progress), base + '.html'); if (miss.length) r.note = `La police ${miss.join(', ')} vient de cet ordinateur : ailleurs, une police proche la remplacera. Importez son fichier pour l’inclure.`; return r; }
     const even = v => Math.max(2, Math.round(v * scale / 2) * 2); if (format !== 'gif' && format !== 'png-sequence') scale = even(d.width) / d.width;
     if (format === 'gif') { // 25 i/s au plus : au-delà, les lecteurs ralentissent le GIF
@@ -86,10 +88,6 @@ html,body{margin:0;height:100%;background:${bg};overflow:hidden;user-select:none
 <body><main id="show" aria-label="${esc(d.name || 'Présentation')}. Cliquez ou appuyez sur Espace pour avancer."><canvas></canvas></main><nav id="bar"><button id="p" title="Précédent">${ic('chevron-left')}</button><span id="n"></span><button id="s" title="Suivant">${ic('chevron-right')}</button><button id="f" title="Plein écran (F)">${ic('maximize')}</button></nav><noscript>Cette présentation a besoin de JavaScript.</noscript>
 <script type="importmap">${J({ imports: mods })}</script><script type="application/json" id="data">${J({ doc: d, icons, media })}</script><script type="module">${PLAYER}</script></body></html>`], { type: 'text/html' });
 }
-// Zip sans compression (les PNG le sont déjà)
-const CRC = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[i] = c; } return b => { let c = -1; for (const v of b) c = t[(c ^ v) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; }; })();
-function zip(files) { const out = [], dir = []; let off = 0; const enc = new TextEncoder(); for (const [n, b] of files) { const nm = enc.encode(n), crc = CRC(b), H = (sig, extra) => { const L = sig === 0x04034b50 ? 30 : 46, v = new DataView(new ArrayBuffer(L)); let p = 0; const u16 = x => { v.setUint16(p, x, true); p += 2; }, u32 = x => { v.setUint32(p, x, true); p += 4; }; u32(sig); if (L === 46) u16(20); u16(20); u16(0x800); u16(0); u16(0); u16(0x21); u32(crc); u32(b.length); u32(b.length); u16(nm.length); u16(0); if (L === 46) { u16(0); u16(0); u16(0); u32(0); u32(extra); } return new Uint8Array(v.buffer); }; out.push(H(0x04034b50), nm, b); dir.push(H(0x02014b50, off), nm); off += 30 + nm.length + b.length; } const sz = dir.reduce((s, x) => s + x.length, 0), e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, sz, true); e.setUint32(16, off, true); return new Blob([...out, ...dir, e], { type: 'application/zip' }); }
-
 // Planche d'images pour que l'agent voie le résultat, avec les textes qui débordent
 export async function look(times) {
   pause(); const d = S.doc, n = times.length, cols = n === 1 ? 1 : d.width > d.height * 1.2 ? (n <= 4 ? 2 : 3) : Math.min(n, 4), rows = Math.ceil(n / cols), W = Math.min(n === 1 ? 1100 : 1400 / cols, (n === 1 ? 1100 : 1400 / rows) * d.width / d.height), k = W / d.width, H = d.height * k, sheet = document.createElement('canvas'), c = document.createElement('canvas'), issues = new Set(); sheet.width = cols * W + (cols - 1) * 8; sheet.height = rows * H + (rows - 1) * 8; const x = sheet.getContext('2d'); x.fillStyle = '#808080'; x.fillRect(0, 0, sheet.width, sheet.height); env.exact = true;

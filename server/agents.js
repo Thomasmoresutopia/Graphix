@@ -6,6 +6,8 @@ import os from 'node:os';
 import { GUIDE } from './guide.js';
 import { contextFor } from './mcp.js';
 import { Local } from './local.js';
+import { Direct } from './api.js';
+import { ACP, AcpLink } from './acp.js';
 
 const WIN = process.platform === 'win32', H = os.homedir();
 const EXTRA = [path.join(H, '.local/bin'), path.join(H, '.claude/local'), path.join(H, '.opencode/bin'), path.join(H, '.npm-global/bin'), path.join(H, '.bun/bin'), path.join(H, '.hermes/bin'), ...(WIN ? [path.join(process.env.APPDATA || '', 'npm'), path.join(process.env.LOCALAPPDATA || '', 'Programs/claude')] : ['/opt/homebrew/bin', '/usr/local/bin'])];
@@ -37,6 +39,7 @@ function kill(p) { if (!p || p.exitCode != null) return; try { WIN ? execFile('t
 const short = n => String(n || '').replace(/^mcp__graphix__|^mcp_graphix_|^graphix[_.]/, '');
 const ADAPTERS = {
   local: { name: 'IA locale', install: 'https://ollama.com/download', local: true },
+  api: { name: 'Clé d’API', install: '', direct: true },
   claude: {
     name: 'Claude', bin: 'claude', install: 'https://code.claude.com/docs', persistent: true,
     env: () => ({ ENABLE_TOOL_SEARCH: 'false' }), // tous les outils tout de suite : un aller-retour de moins
@@ -73,6 +76,7 @@ const ADAPTERS = {
     raw(l, r) { const m = l.match(/^\s*session_id:\s*(\S+)/); if (m) r.session(m[1]); else if (/Unknown toolsets:.*graphix/.test(l)) r.fail('Hermes n’est pas encore relié à Graphix : tapez « agent », puis « Relier au terminal » en face de Hermes.'); else if (!/^\s*(Warning:|⚠|↻)/.test(l)) r.text(l.trimEnd() + '\n'); },
     connect: url => ['config', 'set', 'mcp_servers.graphix.url', url],
   },
+  ...Object.fromEntries(Object.entries(ACP).map(([k, [name, bin, args, install]]) => [k, { name, bin, install, prelude: true, acp: args }])),
   custom: {
     name: 'Autre agent', prelude: true, plain: true, raw(l, r) { r.text(l + '\n'); },
   },
@@ -80,9 +84,9 @@ const ADAPTERS = {
 const splitCmd = s => (s.match(/"[^"]*"|'[^']*'|\S+/g) || []).map(x => x.replace(/^(["'])(.*)\1$/, '$2'));
 
 export class Agents {
-  constructor(app) { this.app = app; this.queue = []; this.busy = false; this.turn = 0; this.sessions = {}; this.proc = null; this.local = new Local(app); this.files = path.join(app.home, '.agent'); fs.mkdirSync(this.files, { recursive: true }); }
+  constructor(app) { this.app = app; this.queue = []; this.busy = false; this.turn = 0; this.sessions = {}; this.proc = null; this.local = new Local(app); this.direct = new Direct(app); this.files = path.join(app.home, '.agent'); fs.mkdirSync(this.files, { recursive: true }); }
   get current() { const k = this.app.settings.agent; return ADAPTERS[k] && { key: k, ...ADAPTERS[k] }; }
-  list() { return Object.entries(ADAPTERS).map(([k, a]) => ({ key: k, name: a.name, install: a.install, found: a.local ? !!this.local.choice() : k === 'custom' ? !!this.app.settings.customCommand : !!which(a.bin), ...(a.local ? { model: this.local.choice()?.m.id } : {}), connectable: !!a.connect })); }
+  list() { return Object.entries(ADAPTERS).map(([k, a]) => ({ key: k, name: a.name, install: a.install, found: a.local ? !!this.local.choice() : a.direct ? this.direct.ready() : k === 'custom' ? !!this.app.settings.customCommand : !!which(a.bin), ...(a.local ? { model: this.local.choice()?.m.id } : {}), connectable: !!a.connect, ...(a.direct ? { model: this.direct.ready() ? this.direct.conf().model : '' } : {}), acp: !!a.acp })); }
   conf() {
     const url = `${this.app.url}/mcp?via=app`, mcpFile = path.join(this.files, 'mcp.json'), guideFile = path.join(this.files, 'guide.md');
     fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { graphix: { type: 'http', url } } })); fs.writeFileSync(guideFile, GUIDE);
@@ -91,25 +95,27 @@ export class Agents {
   status() { this.app.emit('agent', { state: this.busy ? 'busy' : 'idle', queue: this.queue.length }); }
   async prompt(text, voice) {
     text = String(text).trim().slice(0, 20000); if (!text) return;
-    const s = this.app.settings, me = this.list().find(a => a.key === s.agent); if (me && !me.found && s.agent !== 'local' && s.agent !== 'custom') { const r = await this.local.detect(s, true).catch(() => null); if (r?.choice) { s.agent = 'local'; this.app.emit('agents', { agents: this.list(), settings: s }); } } // l'agent choisi manque mais une IA locale tourne
+    const s = this.app.settings, me = this.list().find(a => a.key === s.agent); if (me && !me.found && s.agent !== 'local' && s.agent !== 'custom' && s.agent !== 'api') { const r = await this.local.detect(s, true).catch(() => null); if (r?.choice) { s.agent = 'local'; this.app.emit('agents', { agents: this.list(), settings: s }); } } // l'agent choisi manque mais une IA locale tourne
     this.queue.push({ text, voice }); this.status(); if (!this.busy) this.next();
   }
-  stop() { this.queue = []; this.stopped = true; const p = this.proc; this.proc = null; kill(p); this.local.stop(); if (this.busy) this.finish('arrêté'); this.status(); }
-  reset() { this.stop(); this.sessions = {}; this.local.reset(); }
+  stop() { this.queue = []; this.stopped = true; const p = this.proc; this.proc = null; kill(p); this.link = null; this.local.stop(); this.direct.stop(); if (this.busy) this.finish('arrêté'); this.status(); }
+  reset() { this.stop(); this.sessions = {}; this.local.reset(); this.direct.reset(); }
   next() {
     const q = this.queue.shift(); if (!q) { this.busy = false; this.status(); return; }
     const a = this.current, app = this.app; this.busy = true; this.stopped = false; this.turn++; this.err = null; this.out = ''; this.status();
-    app.emit('agent', { state: 'start', text: q.text }); app.setGoal({ goal: q.text.slice(0, 200), action: 'réfléchit', who: a?.name || 'Agent', state: 'busy' });
+    app.atelier?.snapshot(q.text, a?.name || 'Agent'); app.media.made = 0; app.emit('agent', { state: 'start', text: q.text }); app.setGoal({ goal: q.text.slice(0, 200), action: 'réfléchit', who: a?.name || 'Agent', state: 'busy' });
     if (a?.local) { const id = this.turn, on = f => x => { if (this.turn === id && this.busy) f(x); }; this.local.run(q.text, q.voice, { text: on(t => { this.out += t; app.emit('agent', { state: 'text', text: t }); }), done: on(e => this.finish(e)) }); return; }
+    if (a?.direct) { const id = this.turn, on = f => (...x) => { if (this.turn === id && this.busy) f(...x); }; this.direct.run(`<state>${JSON.stringify(contextFor(app))}</state>\n\nUser request${q.voice ? ' (spoken, transcribed automatically)' : ''}: ${q.text}`, { block: on(() => { if (this.out && !this.out.endsWith('\n')) { this.out += '\n'; app.emit('agent', { state: 'text', text: '\n' }); } }), text: on(t => { this.out += t; app.emit('agent', { state: 'text', text: t }); }), tool: on(n => app.emit('agent', { state: 'tool', tool: n })), done: on(e => this.finish(e)) }); return; }
     const custom = a?.key === 'custom' ? splitCmd(app.settings.customCommand || '') : null, bin = custom ? which(custom[0]) : a && which(a.bin);
     if (!bin) return this.finish(a ? `${a.name} n’est pas installé sur cet ordinateur. Tapez « agent » pour en choisir un autre.` : 'Aucun agent choisi. Tapez « agent » pour en choisir un.');
     const s = this.sessions[a.key], c = this.conf();
-    const body = `${a.prelude && !s ? GUIDE + '\n\n' : ''}<state>${JSON.stringify(contextFor(app))}</state>\n\nUser request${q.voice ? ' (spoken, transcribed automatically)' : ''}: ${q.text}`;
+    const body = `${a.prelude && !s && !(a.acp && this.link && !this.link.dead) ? GUIDE + '\n\n' : ''}<state>${JSON.stringify(contextFor(app))}</state>\n\nUser request${q.voice ? ' (spoken, transcribed automatically)' : ''}: ${q.text}`;
     const r = { // ce que les adaptateurs peuvent signaler
       session: id => { this.sessions[a.key] = id; }, block: () => { if (this.out && !this.out.endsWith('\n')) r.text('\n'); }, text: t => { this.out += t; app.emit('agent', { state: 'text', text: t }); },
       tool: n => app.emit('agent', { state: 'tool', tool: n }), done: e => this.finish(e), fail: e => { this.err = e || 'erreur'; },
     };
     this.r = r;
+    if (a.acp) { this.acp(a, c, bin, body, r); return; }
     if (a.persistent && this.proc && this.procKey === a.key + c.model) { try { this.proc.stdin.write(a.input(body)); return; } catch { this.proc = null; } }
     kill(this.proc); this.procKey = a.key + c.model;
     let args, input = null;
@@ -123,6 +129,11 @@ export class Agents {
     p.stdin.on('error', () => { }); p.on('error', e => { if (this.proc === p) { this.proc = null; this.finish(e.message); } });
     p.on('close', code => { if (this.proc !== p) return; if (buf) line(buf); this.proc = null; if (!this.busy) return; if (code && s && !this.out && a.persistent) { delete this.sessions[a.key]; } this.finish(this.err || (code ? er.trim().split('\n').slice(-3).join(' ').slice(0, 400) || `${a.name} s'est arrêté (code ${code})` : null)); });
     if (input != null) p.stdin.write(input); if (!a.persistent) p.stdin.end();
+  }
+  async acp(a, c, bin, body, r) { // le même processus sert à toute la conversation
+    const turn = this.turn, key = a.key + c.model; try {
+      if (!this.link || this.link.dead || this.procKey !== key) { kill(this.proc); this.procKey = key; const p = this.proc = launch(bin, a.acp, { cwd: this.files }), l = this.link = new AcpLink(p, { cwd: this.files, url: c.url, model: c.model }); await l.start(); } const e = await this.link.prompt(body, r); if (turn === this.turn) this.finish(e);
+    } catch (e) { if (turn !== this.turn || !this.busy) return; kill(this.proc); this.proc = this.link = null; this.finish(/auth|login|sign in|credential/i.test(e.message) ? `${a.name} n’est pas connecté à son compte. Ouvrez-le une fois dans un terminal pour vous connecter, puis réessayez.` : `${a.name} : ${e.message}`); }
   }
   finish(error) { if (!this.busy) return; this.app.setGoal({ state: error === 'arrêté' ? 'idle' : error ? 'error' : 'done', action: error && error !== 'arrêté' ? error : this.out.trim().slice(0, 600) }); this.app.emit('agent', { state: 'done', error: error || null, text: this.out.trim() }); this.busy = false; this.next(); }
   connect(key) { // inscrit Graphix dans la configuration de l'agent, pour le piloter depuis son propre terminal

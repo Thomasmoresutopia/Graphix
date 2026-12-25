@@ -114,7 +114,7 @@ const ANIMATABLE_COLOR = ['fill', 'stroke', 'accentFill', 'ink'];
 export const ANIMATABLE = ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'opacity', 'skewX', 'blur', 'w', 'h', 'radius', 'size', 'tracking', 'strokeWidth', 'trimStart', 'trimEnd', 'trimOffset', 'progress', 'inner', 'volume', 'lineHeight', 'value', 'amount', 'gap', 'zoom', ...ANIMATABLE_COLOR];
 const COMMON = ['id', 'type', 'name', 'start', 'dur', 'parent', 'hidden', 'locked', 'depth', 'matte', 'matteInvert', 'shadow', 'glow', 'enter', 'exit', 'loop', 'keys', 'along', 'fill', 'stroke', 'strokeWidth', 'strokeOver', 'cap', 'dash', 'trimStart', 'trimEnd', 'trimOffset', 'progress', 'filter', 'asset', 'motionBlur', 'note', ...Object.keys(BASE)];
 const EXTRA = { text: ['accent', 'accentFill', 'upper', 'box'], counter: ['value', 'box', 'suffixSize'], chart: ['max', 'min', 'data', 'colors', 'highlight', 'columns', 'icon', 'thickness', 'total', 'center'], path: ['fillRule'], pattern: ['colors'], video: ['muted'], image: ['zoom', 'panX', 'panY'], character: ['cast', 'look', 'acts', 'noShadow'], decor: ['plane', 'color'], prop: ['color', 'flip', 'open', 'fire', 'snow', 'night'], group: ['shot', 'camera'], audio: ['who', 'text', 'env', 'repeat', 'beat'] };
-EXTRA.text.push('sub');
+EXTRA.text.push('sub'); EXTRA.chart.push('source'); EXTRA.counter.push('source');
 const NUM = new Set([...ANIMATABLE.filter(k => !ANIMATABLE_COLOR.includes(k)), 'start', 'dur', 'from', 'to', 'decimals', 'countDur', 'weight', 'trimIn', 'speed', 'fadeIn', 'fadeOut', 'depth', 'sides', 'growDur', 'growStagger', 'seed']);
 
 export function knownProps(type) { return new Set([...COMMON, ...Object.keys(DEFAULTS[type] || {}), ...(EXTRA[type] || [])]); }
@@ -201,7 +201,7 @@ export function applyOp(doc, op, warnings) {
   switch (op.op) {
     case 'doc': {
       const s = op.set || {};
-      for (const k of ['name', 'background', 'palette', 'camera', 'guides', 'theme', 'cast', 'kind', 'subtitles']) if (k in s) s[k] === null ? delete doc[k] : doc[k] = s[k];
+      for (const k of ['name', 'background', 'palette', 'camera', 'guides', 'theme', 'cast', 'kind', 'subtitles', 'web', 'screen', 'look', 'tweaks', 'sources', 'lang']) if (k in s) s[k] === null ? delete doc[k] : doc[k] = s[k];
       const od = doc.duration;
       const num = (k, a, b) => { if (k in s) { const n = +s[k]; if (isFinite(n)) doc[k] = clamp(n, a, b); } };
       const ow = doc.width, oh = doc.height;
@@ -250,6 +250,14 @@ export function applyOp(doc, op, warnings) {
       const to = op.to === 'front' ? doc.layers.length : op.to === 'back' ? 0 : op.to === 'forward' ? i + 1 : op.to === 'backward' ? i - 1 : +op.to || 0;
       doc.layers.splice(clamp(to, 0, doc.layers.length), 0, l); return;
     }
+    case 'setpage': { // une page web entière ; les retouches fines passent par web.js, qui en fait un remplacement
+      const l = doc.pages ||= [], i = l.findIndex(p => p.id === (op.remove || op.page?.id)); if (op.remove) { if (i >= 0) l.splice(i, 1); return; }
+      const p = op.page; if (typeof p?.html !== 'string' || !/^[\w-]{1,60}$/.test(p.id || '')) { warnings?.push('page invalide'); return; } if (i >= 0) l.splice(i, 1); l.splice(clamp(op.index ?? (i >= 0 ? i : l.length), 0, l.length), 0, p); return;
+    }
+    case 'comment': { // une remarque épinglée sur un calque ou un élément de page
+      const l = doc.comments ||= []; if (op.remove) { doc.comments = l.filter(c => c.id !== op.id); return; } const c = l.find(c => c.id === op.id); if (c) { for (const k of ['text', 'done', 'answer']) if (op[k] !== undefined) c[k] = op[k]; return; }
+      if (!op.text) { warnings?.push(`commentaire introuvable : ${op.id}`); return; } l.push({ id: op.id ||= uid('c'), text: String(op.text).slice(0, 2000), who: String(op.who || '').slice(0, 40), at: op.at || Date.now(), ...(op.on ? { on: op.on } : {}), ...(op.page ? { page: op.page } : {}), ...(op.time != null ? { time: op.time } : {}), ...(op.x != null ? { x: op.x, y: op.y } : {}) }); return;
+    }
     case 'asset': doc.assets[op.asset.id] = op.asset; return;
     case 'replace': { for (const k of Object.keys(doc)) delete doc[k]; Object.assign(doc, structuredClone(op.doc)); return; }
     default: warnings?.push(`opération inconnue : ${op.op}`);
@@ -265,7 +273,7 @@ function cleanSteps(list, max, warnings) {
   }
   return out;
 }
-export const isBlank = doc => !doc.layers.some(l => !(l.depth === 0 && l.locked)); // rien d'autre que le logo de la charte
+export const isBlank = doc => doc.kind !== 'web' && !doc.layers.some(l => !(l.depth === 0 && l.locked)); // rien d'autre que le logo de la charte
 export const scenes = doc => doc.layers.filter(l => l.type === 'group' && !l.parent && !l.hidden && (l.shot || l.dur < doc.duration * .95)).sort((a, b) => a.start - b.start);
 export function steps(doc) {
   if (doc.kind === 'film' && !doc.steps?.length) return [{ t: doc.duration, auto: true }]; // un film se joue d'une traite
@@ -308,7 +316,7 @@ export function brandOps(doc, brand) {
 
 // Dit en quelques mots ce que font des opérations, pour la ligne de l'agent
 export function describe(doc, ops = []) {
-  const n = k => ops.filter(o => o?.op === k), add = n('add'), up = n('update'), rm = n('remove'), nm = o => { const l = o.layer || getLayer(doc, o.id); return l && TYPES[l.type] ? `« ${label(l).replace(/\*/g, '').slice(0, 28)} »` : 'un élément'; }, out = [];
+  const n = k => ops.filter(o => o?.op === k), add = n('add'), up = n('update'), rm = n('remove'), nm = o => { const l = o.layer || getLayer(doc, o.id); return l && TYPES[l.type] ? `« ${String(label(l) || TYPES[l.type]).replace(/\*/g, '').slice(0, 28)} »` : 'un élément'; }, out = [];
   if (add.length) { const g = add.filter(o => o.layer?.type === 'group').length; out.push(g > 1 ? `construit ${g} scènes` : add.length === 1 ? `ajoute ${nm(add[0])}` : `place ${add.length} éléments`); }
   if (up.length) { const ids = new Set(up.map(o => o.id)); out.push(ids.size === 1 ? `ajuste ${nm(up[0])}` : `ajuste ${ids.size} éléments`); }
   if (rm.length) out.push(rm.length === 1 ? 'retire un élément' : `retire ${rm.length} éléments`);

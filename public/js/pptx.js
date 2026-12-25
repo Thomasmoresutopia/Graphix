@@ -1,4 +1,5 @@
 // Reprise d'un fichier PowerPoint : chaque diapositive devient une scène animée et modifiable. Tout se passe ici, rien n'est envoyé ailleurs.
+import { unzip } from './zip.js';
 import { S, post, commit, seek, toast } from './store.js';
 import { contrast, hexMix, applyOp, newDoc, steps } from './core.js';
 import { arrange } from './scenes.js';
@@ -7,11 +8,6 @@ import { FONTS } from './inspector.js';
 import { probe } from './add.js';
 
 // ---------- lecture du zip et du XML ----------
-async function unzip(blob) {
-  const b = new Uint8Array(await blob.arrayBuffer()), v = new DataView(b.buffer), td = new TextDecoder(); let e = b.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('Ce fichier n’est pas un PowerPoint .pptx. Ouvrez-le dans PowerPoint ou LibreOffice, puis enregistrez-le en .pptx.');
-  const files = new Map(); let p = v.getUint32(e + 16, true); for (let i = v.getUint16(e + 10, true); i--;) { if (v.getUint32(p, true) !== 0x02014b50) break; const n = v.getUint16(p + 28, true); files.set(td.decode(b.subarray(p + 46, p + 46 + n)), { m: v.getUint16(p + 10, true), c: v.getUint32(p + 20, true), o: v.getUint32(p + 42, true) }); p += 46 + n + v.getUint16(p + 30, true) + v.getUint16(p + 32, true); }
-  return { files, async bytes(name) { const f = files.get(name); if (!f) return null; const at = f.o + 30 + v.getUint16(f.o + 26, true) + v.getUint16(f.o + 28, true), d = b.subarray(at, at + f.c); return f.m ? new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()) : d; } };
-}
 const kids = (e, n) => e ? [...e.children].filter(c => !n || c.localName === n) : [], kid = (e, ...path) => { for (const n of path) e = e && [...e.children].find(c => c.localName === n); return e || null; };
 const deep = (e, n) => e ? [...e.getElementsByTagNameNS('*', n)] : [], attr = (e, n) => { if (!e) return null; for (const a of e.attributes) if (a.localName === n && a.prefix) return a.value; return e.getAttribute(n); }, num = (e, n, d = 0) => { const v = e?.getAttribute(n); return v == null ? d : parseFloat(v); }, on = (e, n, d) => { const v = e?.getAttribute(n); return v == null ? d : v === '1' || v === 'true'; };
 class Pack {
@@ -164,7 +160,7 @@ class Deck {
   async theme(path) { if (!this.themes.has(path)) { const x = await this.pk.xml(path), s = {}, e = kid(x, 'themeElements'); for (const c of kids(kid(e, 'clrScheme'))) s[c.localName] = color(c, { scheme: {}, map: {} }); const f = n => kid(e, 'fontScheme', n, 'latin')?.getAttribute('typeface') || ''; this.themes.set(path, { scheme: s, fonts: { major: f('majorFont') || 'Calibri', minor: f('minorFont') || 'Calibri' } }); } return this.themes.get(path); }
   async open() { const x = this.x = await this.pk.xml('ppt/presentation.xml'); if (!x) throw new Error('Ce fichier n’est pas une présentation PowerPoint.'); const sz = kid(x, 'sldSz'), cx = num(sz, 'cx', 12192000), cy = num(sz, 'cy', 6858000), z = 1080 / Math.min(cx, cy), e = v => Math.round(v / 2) * 2; this.W = e(cx * z); this.H = e(cy * z); this.k = z; this.K = 1; this.defText = kid(x, 'defaultTextStyle'); const r = await this.pk.rels('ppt/presentation.xml'); this.slides = kids(kid(x, 'sldIdLst'), 'sldId').map(s => r[attr(s, 'id')]?.to).filter(Boolean); this.masters = kids(kid(x, 'sldMasterIdLst'), 'sldMasterId').map(s => r[attr(s, 'id')]?.to).filter(Boolean); return this; }
 }
-const load = async f => new Deck(new Pack(await unzip(f))).open();
+const load = async f => new Deck(new Pack(await unzip(f).catch(() => { throw new Error('Ce fichier n’est pas un PowerPoint .pptx. Ouvrez-le dans PowerPoint ou LibreOffice, puis enregistrez-le en .pptx.'); }))).open();
 
 // ---------- mise en scène ----------
 const round = l => { for (const k of ['x', 'y', 'w', 'h']) if (l[k] != null) l[k] = Math.round(l[k]); return l; };

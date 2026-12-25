@@ -1,7 +1,7 @@
 {
   "name": "graphix",
-  "version": "3.0.0",
-  "description": "Infographie et motion design pilotés à la voix, au texte ou par un agent IA (MCP).",
+  "version": "4.0.0",
+  "description": "Films, présentations, graphiques animés, sites et documents, pilotés à la voix, au texte ou par un agent IA (MCP).",
   "type": "module",
   "bin": { "graphix": "server/index.js" },
   "scripts": { "start": "node server/index.js", "test": "node --test tests/base.test.js" },

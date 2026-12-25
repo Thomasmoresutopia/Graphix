@@ -12,6 +12,11 @@ import { unspoken } from '../public/js/film.js';
 import { renderFrame, SvgG } from '../public/js/render.js';
 import { sound } from '../server/sons.js';
 import { filmAsk } from '../server/local.js';
+import { isBlank } from '../public/js/core.js';
+import { expandWeb, outline } from '../public/js/web.js';
+import { webAsk, toOp, bill } from '../server/local-web.js';
+import { readRows } from '../server/lecture.js';
+import { zip, unzip } from '../public/js/zip.js';
 
 const doc = () => TEMPLATES.find(t => t.id === 'bienvenue').make();
 const run = (t, sel = []) => { const d = doc(), r = parse(t, { doc: d, sel, time: 1 }); for (const x of r || []) for (const o of x.ops || []) applyOp(d, o); return [d, r]; };
@@ -98,3 +103,27 @@ test('changer le format refait les plans', () => { const { doc } = shoot(FILM); 
 test('chaque plan se dessine à tout instant', () => { const { doc } = shoot(FILM); doc.layers = doc.layers.filter(l => l.type !== 'text'); for (let t = 0; t < doc.duration; t += 1.3) renderFrame(new SvgG(), doc, t, { icons: {}, boxes: {}, measure: () => 10 }); });
 test('les sons fabriqués sont des WAV corrects', () => { for (const n of ['son-ambiance-rain', 'son-bruit-knock', 'son-musique-funny']) { const b = sound(n); assert.equal(b.toString('latin1', 0, 4), 'RIFF'); let top = 0; for (let i = 44; i < b.length; i += 2) top = Math.max(top, Math.abs(b.readInt16LE(i))); assert.ok(top > 3000 && top <= 32767); } assert.equal(sound('son-bruit-inconnu'), null); });
 test('une demande de film est reconnue', () => { for (const t of ['Fais un film d’animation sur un renard', 'raconte l’histoire d’un robot', 'make a cartoon about a dog']) assert.ok(filmAsk(t), t); for (const t of ['rends ce film plus court', 'anime le titre', 'crée une présentation sur l’histoire de l’art']) assert.ok(!filmAsk(t), t); });
+
+// ---------- pages ----------
+const site = ops => { const d = newDoc(), w = []; for (const op of ops) { const o = structuredClone(op); for (const x of expandWeb(d, o)) applyOp(d, x, w); w.push(...(o.notes || [])); } return { d, w }; };
+const PAGES = [{ op: 'page', kind: 'site', site: 'Lune', name: 'Accueil', blocks: [{ type: 'nav', items: ['Accueil', 'Contact'] }, { type: 'hero', title: 'Un café <b>calme</b>', button: { label: 'Écrire', to: 'contact' } }, { type: 'chart', chart: 'column', data: [{ label: 'T1', value: 3 }, { label: 'T2', value: 5 }] }] }, { op: 'page', name: 'Contact', blocks: [{ type: 'form', title: 'Écrire', fields: ['Nom', 'E-mail'] }] }];
+test('un site : pages, blocs, liens et texte échappé', () => {
+  const { d, w } = site(PAGES); assert.deepEqual(w, []); assert.equal(d.kind, 'web'); assert.equal(d.name, 'Lune'); assert.deepEqual(d.pages.map(p => p.id), ['accueil', 'contact']); assert.match(d.pages[0].html, /href="#\/contact"/); assert.match(d.pages[0].html, /&lt;b&gt;calme/); assert.match(d.pages[0].html, /class="chart"/); assert.equal(isBlank(d), false);
+  const ids = d.pages[0].html.match(/data-g="[^"]+"/g); assert.equal(new Set(ids).size, ids.length); assert.match(outline(d.pages[0]), /Un café/);
+});
+test('un élément se modifie, se déplace et disparaît sans toucher au reste', () => {
+  const { d } = site(PAGES), id = /<h1 data-g="([^"]+)"/.exec(d.pages[0].html)[1], was = d.pages[1].html; for (const x of expandWeb(d, { op: 'el', id, text: 'Bonjour', style: { color: '#ff0000' } })) applyOp(d, x); assert.match(d.pages[0].html, new RegExp(`<h1 data-g="${id}" style="color:#ff0000">Bonjour</h1>`)); assert.equal(d.pages[1].html, was);
+  for (const x of expandWeb(d, { op: 'el', id, remove: true })) applyOp(d, x); assert.doesNotMatch(d.pages[0].html, /Bonjour/); const o = { op: 'el', id: 'zzz', text: 'x' }; assert.deepEqual(expandWeb(d, o), []); assert.match(o.notes[0], /not found/);
+});
+test('un lien javascript ne passe pas', () => { const { d } = site([{ op: 'page', kind: 'site', name: 'A', blocks: [{ type: 'hero', title: 'x', button: { label: 'y', to: 'javascript:alert(1)' } }] }]); assert.doesNotMatch(d.pages[0].html, /javascript:/); });
+test('des données remplissent un graphique relié', () => { const { d } = site([{ op: 'page', kind: 'dash', name: 'Ventes', blocks: [{ type: 'chart', title: 'Ventes', source: 'ventes', data: [['a', 1]] }] }, { op: 'source', name: 'ventes', url: 'https://exemple.fr/v.csv', rows: [{ mois: 'mai', total: '12' }, { mois: 'juin', total: '15' }] }]); assert.match(d.pages[0].html, /juin/); });
+test('une demande de page est reconnue, pas une retouche ni une présentation', () => {
+  for (const [t, k, now] of [['Fais un site pour un café', 'site'], ['Écris une newsletter', 'mail'], ['Fais une facture', 'doc'], ['Fais un tableau de bord des ventes', 'dash'], ['Crée une landing page pour mon app', 'site'], ['Fais une présentation de notre site', null], ['une animation pour mon site', null], ['Ajoute une page contact au site', null, 'site'], ['Crée un nouveau site pour un fleuriste', 'site', 'site']]) assert.equal(webAsk(t, now), k, t);
+});
+test('IA locale : le vocabulaire du modèle devient des blocs, les quantités d’une facture sont justes', () => {
+  const { d } = site(PAGES); assert.deepEqual(toOp({ act: 'add', aim: '[e4]', at: 'Contact', block: 'text', head: 'Ici', info: 'Bonjour' }, d), { op: 'block', after: 'e4', page: 'contact', type: 'text', title: 'Ici', body: 'Bonjour' }); assert.deepEqual(toOp({ act: 'move', aim: 'e4', to: 'up' }, d), { op: 'el', id: 'e4', move: 'up' });
+  const b = bill({ type: 'invoice', items: [{ title: '3 jours de graphisme', qty: 1, price: 400 }, { title: 'Affiche', qty: 2, price: 50 }] }); assert.deepEqual(b.items.map(x => [x.title, x.qty]), [['Jours de graphisme', 3], ['Affiche', 2]]);
+});
+test('un zip se relit, un CSV aussi', async () => {
+  const f = await unzip(zip([['a/é.txt', new TextEncoder().encode('bonjour')]])), v = await f.bytes('a/é.txt'); assert.equal(new TextDecoder().decode(v), 'bonjour'); assert.deepEqual(readRows('mois;total\nmai;"1;2"\n', 'x.csv'), [{ mois: 'mai', total: '1;2' }]);
+});

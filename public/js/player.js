@@ -3,7 +3,7 @@ import { S, emit, on, absStart, seek, toast } from './store.js';
 import { renderTo, clearText, measure } from './render.js';
 
 const images = new Map(), videos = new Map(), buffers = new Map(), loadedFonts = new Set();
-export const mediaUrl = a => `/medias/${S.id}/${a.file}`;
+export const mediaUrl = a => `/medias/${S.id}/${a.file}${S.mediaKey ? '?cle=' + S.mediaKey : ''}`;
 let dirty = true; export const redraw = () => { dirty = true; }; export const isDirty = () => { const d = dirty; dirty = false; return d; };
 
 function image(id) {

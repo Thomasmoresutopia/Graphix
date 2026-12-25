@@ -1,6 +1,7 @@
 // État de l'éditeur et synchronisation avec le serveur local.
 import { applyOp, newDoc, evalLayer, getLayer, uid } from './core.js';
 import { expand } from './scenes.js';
+import { WEB_OPS, expandWeb } from './web.js';
 export const CLIENT = uid('w');
 export const S = { doc: newDoc(), id: '', rev: 0, sel: [], time: 0, playing: false, hist: {}, settings: {}, agents: [], templates: [], busy: false, icons: null };
 const subs = {};
@@ -22,7 +23,7 @@ export async function post(url, data = {}) {
 let chain = Promise.resolve(), pending = new Map(), flushT;
 // Applique tout de suite à l'écran, puis envoie au serveur (glissers regroupés).
 export function commit(ops, { label = 'Modification', merge = null, live = false } = {}) {
-  const w = [], flat = []; for (const op of ops) for (const o of MACROS.has(op.op) || (op.op === 'doc' && op.refit) ? expand(S.doc, op, S.brand) : [op]) { applyOp(S.doc, o, w); flat.push(o); } ops = flat; if (w.length) console.warn(w); emit('doc', { local: true });
+  const w = [], flat = []; for (const op of ops) for (const o of WEB_OPS.has(op.op) ? expandWeb(S.doc, op, S.brand) : MACROS.has(op.op) || (op.op === 'doc' && op.refit) ? expand(S.doc, op, S.brand) : [op]) { applyOp(S.doc, o, w); flat.push(o); } ops = flat; if (w.length) console.warn(w); emit('doc', { local: true });
   const send = () => { chain = chain.then(() => post('/api/ops', { ops, label, merge })).catch(e => { toast(e.message); resync(); }); };
   if (!live) { flush(); send(); return; }
   for (const op of ops) { const k = op.op + (op.id || ''); const p = pending.get(k); if (p && op.set) p.op = { ...op, set: deep(p.op.set, op.set) }; else pending.set(k, { op, label, merge }); }
@@ -35,7 +36,7 @@ export function take(s, why) { S.doc = s.doc; S.rev = s.rev; const sw = s.id !==
 export const history = async dir => { flush(); await chain; const r = await post('/api/history', { dir }); if (!r.label) toast(dir === 'undo' ? 'Rien à annuler' : 'Rien à rétablir'); };
 
 export function select(ids, remote) { S.sel = ids.filter(i => getLayer(S.doc, i)); emit('sel'); if (!remote) sendView(); }
-let vt; export function sendView() { clearTimeout(vt); vt = setTimeout(() => post('/api/view', { selection: S.sel, time: S.time }).catch(() => { }), 120); }
+let vt; export function sendView() { clearTimeout(vt); vt = setTimeout(() => post('/api/view', { selection: S.sel, time: S.time, page: S.page, el: S.el?.id }).catch(() => { }), 120); }
 export function seek(t, keep) { S.time = Math.max(0, Math.min(S.doc.duration, t)); emit('time', { seek: true }); if (!keep) sendView(); }
 
 // Début absolu d'un calque (les groupes décalent leurs enfants)
@@ -51,7 +52,7 @@ export function setOp(l, prop, v) {
 export function toast(msg, action, ms = 4500) { const t = h('div', { class: 'toast' }, h('span', {}, msg)); if (action) t.append(h('button', { onclick: () => { action[1](); t.remove(); } }, action[0])); $('#toasts').append(t); setTimeout(() => t.remove(), action ? 9000 : ms); return t; }
 
 export function connect(handlers) {
-  const es = new EventSource('/api/events?id=' + CLIENT); let down;
+  const es = new EventSource('/api/events?id=' + CLIENT + (S.me ? '&nom=' + encodeURIComponent(S.me) : '')); let down;
   es.addEventListener('hello', e => { const d = JSON.parse(e.data); down?.remove(); down = null; if (d.rev !== S.rev || d.id !== S.id) resync(); });
   es.onerror = () => { down ||= toast('Le moteur de Graphix est arrêté. Relancez l’application, cette page se reconnectera.', null, 1e9); };
   es.addEventListener('ops', e => { const d = JSON.parse(e.data); S.hist = { undo: d.undo, redo: d.redo }; if (d.rev !== S.rev + 1) { S.rev = d.rev; if (!pending.size) return resync(); } S.rev = d.rev; if (d.origin !== CLIENT) { for (const op of d.ops) applyOp(S.doc, op); S.sel = S.sel.filter(i => getLayer(S.doc, i)); emit('doc', { origin: d.origin }); } else emit('hist'); });
